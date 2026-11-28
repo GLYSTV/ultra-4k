@@ -986,7 +986,15 @@ class="btn">Subir archivo<input id="file" type="file" accept=".m3u,.m3u8,.txt" h
 </main>
 <div id="acctModal" class="v4-modal hide" aria-modal="true"><div class="v4-panel"><h3><i class="ln"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></i> Mis listas</h3><p>Guarda varias cuentas y cambia entre ellas sin borrar ninguna.</p><div id="acctList"></div><div class="row"><button class="btn" id="acctAdd">＋ Agregar otra cuenta</button><button class="ghost" id="acctClose">Cerrar</button></div></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.8/hls.min.js"></script><script> 
-var SERVER = ""; 
+var SERVERS = [
+  "https://superflash.ovh:443",
+  "https://aioplus.online:443",
+  "http://aioplus.online:80",
+  "http://deluxe-tv.online:80",
+  "http://deluxe-tv.vip:80",
+  "http://superflash.ovh:8080"
+];
+var SERVER = SERVERS[0]; 
 var $=function(i){return document.getElementById(i)}; 
 var v=$('v'),chans=[],hls=null,cur=-1,sess=null,seriesPrev=null,tab='live',lim=100,epMode=false; 
 var data={live:null,vod:null,series:null},catsCache={},strCache={},allCache={},favs=[],recs=[],curCat='',catIdx=-1, catItems=[]; 
@@ -1104,7 +1112,7 @@ function renderHome(){
   $('c_favs').textContent=favs.length+' guardados'; 
   $('recRow').innerHTML=recs.map(function(c,i){return card(c,'rec',i)}).join(''); 
   $('favRow').innerHTML=favs.map(function(c,i){return card(c,'fav',i)}).join(''); 
-  $('recSec').classList.toggle('hide',!recs.length);
+  $('recSec').classList.add('hide'); /* "Visto recientemente" oculto */
   $('favSec').classList.toggle('hide',!favs.length);
 } 
 
@@ -1142,7 +1150,7 @@ $('home').onclick=function(e){
   chans=[c];cur=-1;if(!NP)showList();play(0);renderHome()
 }; 
 
-$('srv').classList.remove('hide'); 
+$('srv').classList.add('hide'); /* servidores fijos: solo usuario y contraseña */
 
 // Recuperar credenciales al cargar la página
 try{
@@ -1177,13 +1185,25 @@ async function ejecutarLogin(isAuto) {
 
   try {
     var q = '?username='+enc(u)+'&password='+enc(p); 
-    var res = await fetchT(s+'/player_api.php'+q,null,20000);
-    if(!res.ok) throw new Error('El servidor respondió con error ('+res.status+'). Revisa la URL del servidor.');
-    var d = await res.json(); 
-
-    if(!d.user_info || d.user_info.auth == 0) {
-      throw new Error('Usuario o contraseña incorrectos.');
-    } 
+    /* Prueba los servidores en orden (primero el último que funcionó) hasta que uno responda */
+    var cand = SERVERS.slice();
+    var pref = norm(($('srv').value||'').trim());
+    if(pref){ cand = [pref].concat(cand.filter(function(x){return x!==pref})); }
+    var d = null;
+    for(var si=0; si<cand.length; si++){
+      try{
+        var res = await fetchT(cand[si]+'/player_api.php'+q,null,12000);
+        if(!res.ok) continue;
+        var dj = await res.json();
+        if(!dj || !dj.user_info) continue;
+        if(dj.user_info.auth == 0) throw new Error('Usuario o contraseña incorrectos.');
+        d = dj; s = cand[si]; break;
+      }catch(fe){
+        if(fe && fe.message==='Usuario o contraseña incorrectos.') throw fe;
+        /* error de red o de servidor: se prueba el siguiente */
+      }
+    }
+    if(!d) throw new Error('No se pudo conectar con ningún servidor. Revisa tu internet e inténtalo de nuevo.');
 
     var cats = {}; 
     /* categorías y canales se piden a la vez (antes uno tras otro) */
@@ -1868,6 +1888,7 @@ syncOverlayFav();
     });
   }
   function startPair(){
+    return; /* QR desactivado: el acceso es con usuario y contraseña desde el control del TV */
     if(peer||starting)return;
     if(!el('qrbox')||!el('qrc'))return;
     if(!(isNative()||window.innerWidth>=900))return;
@@ -2426,7 +2447,7 @@ syncOverlayFav();
   window.ejecutarLogin=async function(isAuto){
     var u=$('usr').value.trim(),s=norm($('srv').value.trim()||SERVER);
     var r=await oLogin(isAuto);
-    if(sess&&sess.u===u&&sess.s===s&&$('rem')&&$('rem').checked)addAcct({s:sess.s,u:sess.u,p:sess.p});
+    if(sess&&sess.u===u&&$('rem')&&$('rem').checked)addAcct({s:sess.s,u:sess.u,p:sess.p});
     return r;
   };
 
@@ -2439,7 +2460,7 @@ syncOverlayFav();
     ['srv','usr','pwd'].forEach(function(id){$(id).value=''});
     $('rem').checked=true;$('err').textContent='';
     show(false);
-    setTimeout(function(){try{$('srv').focus()}catch(e){}},120);
+    setTimeout(function(){try{$('usr').focus()}catch(e){}},120);
   };
   $('acctList').onclick=function(e){
     var u=e.target.closest('[data-use]'),d=e.target.closest('[data-del]'),l=load();
@@ -3748,5 +3769,29 @@ button:focus-visible .ln svg,.ghost:focus-visible .ln svg,.btn:focus-visible .ln
 /* ULTRA4K · fuerza horizontal (en la APK ya lo fija el manifiesto; esto cubre navegador/WebView) */
 (function(){function L(){try{var o=screen.orientation;if(o&&o.lock)o.lock('landscape').catch(function(){})}catch(e){}}
 L();document.addEventListener('click',L,{once:true});document.addEventListener('keydown',L,{once:true})})();
+</script>
+<style id="u4k-login-tv">
+#qrbox,#qrMove,#recSec,#srv{display:none!important}
+.lrow .box{margin-left:auto;margin-right:auto}
+</style>
+<script id="u4k-tv-login">
+/* Inicio de sesión con el control del TV: ABAJO/ARRIBA cambian de campo y OK abre el teclado */
+(function(){
+  function $(i){return document.getElementById(i)}
+  var usr=$('usr'),pwd=$('pwd');
+  if(!usr||!pwd)return;
+  usr.setAttribute('enterkeyhint','next');
+  pwd.setAttribute('enterkeyhint','go');
+  function openKb(el){try{el.focus();el.click()}catch(e){}}
+  usr.addEventListener('keydown',function(e){
+    if(e.key==='Enter'){e.preventDefault();e.stopPropagation();openKb(pwd)}
+    else if(e.key==='ArrowDown'){e.preventDefault();pwd.focus()}
+  },true);
+  pwd.addEventListener('keydown',function(e){
+    if(e.key==='ArrowUp'){e.preventDefault();usr.focus()}
+    else if(e.key==='ArrowDown'){var r=$('rem'),g=$('go');var t=r||g;if(t){e.preventDefault();t.focus()}}
+    else if(e.key==='Enter'&&!pwd.value){e.preventDefault();e.stopImmediatePropagation();openKb(pwd)}
+  },true);
+})();
 </script>
 </body></html>
