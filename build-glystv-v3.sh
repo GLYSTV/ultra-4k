@@ -61,12 +61,31 @@ import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+  // Oculta hora, señal, batería y navegación del sistema en la app nativa.
+  private void activarPantallaCompleta() {
+    final int flags =
+        android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+        | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+        | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN;
+    getWindow().getDecorView().setSystemUiVisibility(flags);
+  }
+
   @Override
   public void onCreate(Bundle savedInstanceState) {
     registerPlugin(NativePlayerPlugin.class);
     registerPlugin(RemoteSetupPlugin.class);
     registerPlugin(ApkUpdaterPlugin.class);
     super.onCreate(savedInstanceState);
+    activarPantallaCompleta();
+  }
+
+  @Override
+  public void onWindowFocusChanged(boolean hasFocus) {
+    super.onWindowFocusChanged(hasFocus);
+    if (hasFocus) activarPantallaCompleta();
   }
 
   @Override

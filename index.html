@@ -45,7 +45,7 @@ it;font-size:14px} main{max-width:1500px;margin:0 auto;padding:clamp(12px,2vw,28
 #292326} .hd img{width:48px;height:48px;object-fit:contain} .hd
 b{font-size:clamp(20px,2.4vw,28px);color:#f7f7f7;letter-spacing:.5px} .hd
 small{display:block;font-size:11px;color:#aaa;font-weight:400;margin-top:3px}
-.brand4k{color:var(--gold);font-weight:700} .hd .sp{flex:1}
+.brand4k{color:var(--gold);font-weight:700} .hd .ultra-brand{display:flex;align-items:center;gap:3px;flex-wrap:wrap;font-size:clamp(23px,3vw,36px);font-weight:900;letter-spacing:-1px;line-height:.9;text-shadow:0 3px 0 #101810,0 5px 9px #000,0 0 16px #20d86b55} .hd .ultra-word{background:linear-gradient(180deg,#fff 0%,#dce5df 28%,#87938a 52%,#f8fff9 67%,#7d897f 100%);-webkit-background-clip:text;background-clip:text;color:transparent} .hd .ultra-brand strong{font-size:1.08em;background:linear-gradient(180deg,#caffd7 0%,#31ed80 38%,#087c3c 76%,#baffcf 100%);-webkit-background-clip:text;background-clip:text;color:transparent} .hd .ultra-brand .premium-mark{flex-basis:100%;font-size:9px;letter-spacing:3px;color:#d7b34a;text-shadow:0 2px 5px #000;font-weight:800;margin-top:4px} .hd .sp{flex:1}
 #hclock{font-weight:600;color:#a5cc78}
 .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:20px 0 8px}
 .tile{position:relative;overflow:hidden;border-radius:13px;padding:18px;min-height:132px;display
@@ -825,7 +825,16 @@ window.addEventListener('keydown',function(e){
 }
 </style>
 
-</head><body><div id="intro" aria-label="Introducción ULTRA4K"><div class="intro-glow"></div><div
+<style id="ultra4k-metal-premium-brand">
+/* Identidad visual ULTRA4K inspirada en el acabado verde/plata premium */
+.logo .t{font-size:clamp(42px,9vw,72px)!important;font-weight:900!important;line-height:.95!important;letter-spacing:-2px!important;background:linear-gradient(180deg,#fff 0%,#dce5df 24%,#8f9b92 48%,#f7fff8 63%,#7f8b82 100%)!important;-webkit-background-clip:text!important;background-clip:text!important;color:transparent!important;text-shadow:0 3px 0 #172019,0 7px 12px #000,0 0 22px #32ff8050!important}
+.logo .s{display:inline-block!important;margin-top:2px!important;font-size:clamp(36px,7vw,54px)!important;font-weight:900!important;letter-spacing:5px!important;background:linear-gradient(180deg,#baffcf 0%,#28e879 35%,#087b3c 72%,#baffcf 100%)!important;-webkit-background-clip:text!important;background-clip:text!important;color:transparent!important;text-shadow:0 3px 0 #063d20,0 7px 12px #000,0 0 22px #00ff7755!important}
+.logo:after{content:"★★★★★  PREMIUM";display:block;margin-top:8px;color:#d7b34a;font-size:clamp(12px,2.5vw,18px);font-weight:800;letter-spacing:4px;text-shadow:0 2px 8px #000}
+.hd .ultra-brand{display:flex!important;align-items:center;gap:3px;flex-wrap:wrap;font-size:clamp(23px,3vw,36px)!important;font-weight:900!important;letter-spacing:-1px;line-height:.9;text-shadow:0 3px 0 #101810,0 5px 9px #000,0 0 16px #20d86b55}
+.hd .ultra-brand .ultra-word{background:linear-gradient(180deg,#fff 0%,#dce5df 28%,#87938a 52%,#f8fff9 67%,#7d897f 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hd .ultra-brand strong{font-size:1.08em;background:linear-gradient(180deg,#caffd7 0%,#31ed80 38%,#087c3c 76%,#baffcf 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hd .ultra-brand .premium-mark{flex-basis:100%;font-size:9px;letter-spacing:3px;color:#d7b34a;text-shadow:0 2px 5px #000;font-weight:800;margin-top:4px}
+</style></head><body><div id="intro" aria-label="Introducción ULTRA4K"><div class="intro-glow"></div><div
 class="intro-mark" aria-label="ULTRA4K"><span>ULTRA</span><b>4K</b></div><div
 class="intro-line"></div><div class="intro-tag">TU ENTRETENIMIENTO · EN UN SOLO
 LUGAR</div><div class="intro-loader"><i></i></div><div class="intro-sub">Preparando tu experiencia</div></div><section id="login"><div class="logo"><img src="logo.png" alt=""
@@ -840,7 +849,7 @@ id="go">INICIAR SESIÓN</button><div id="err"></div></div><div id="qrbox"
 class="hide"><canvas id="qrc"></canvas><p id="qrtxt">Escanea el código QR con tu
 teléfono</p><small id="qrurl"></small><button type="button" class="ghost" id="qrMove" style="width:100%;height:40px;margin-top:10px;font-size:13px">↔ Mover QR</button></div></div><button class="lnk" id="m3u">Cargar lista
 M3U manualmente</button><button class="lnk hide" id="acctLoginBtn"><i class="ln"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></i> Mis listas guardadas</button><button class="lnk hide" id="acctCancel">← Volver sin cambiar de cuenta</button></section><main id="app" class="hide"><section id="home"><div class="hd"><img src="logo.png" alt=""
-onerror="this.remove()"><b>ULTRA4K<small
+onerror="this.remove()"><b class="ultra-brand"><span class="ultra-word">ULTRA</span><strong>4K</strong><small class="premium-mark">★★★★★ PREMIUM</small><small
 id="hmode"></small></b><span class="sp"></span><span id="hclock"></span><button
 class="ghost" id="out">Salir</button></div><div class="v4-homebar">
 <button class="ghost" id="profileBtn"><i class="ln"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg></i> Perfil</button>

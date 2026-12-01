@@ -63,3 +63,9 @@ Compilación local: BUILD_NUMBER=<n> KEYSTORE_FILE=... KEYSTORE_PASSWORD=... KEY
 - Requisitos: minSdk 26 (Android 8.0+) y Android SDK 36 (el workflow lo instala). La APK crece.
 - Respaldo de compilación: si compilar con MPV falla, el script restaura los archivos de Gradle y compila sin MPV (ExoPlayer + VLC); al final dice si la APK incluye MPV o no.
 - Limitación: cuando se abre MPV, no sigue la cola de capítulos (siguiente episodio); es el último respaldo.
+
+
+CAMBIOS DE PANTALLA COMPLETA Y MARCA PREMIUM
+- Android: MainActivity activa modo inmersivo al abrir y al recuperar el foco; oculta hora, señal, batería y navegación del sistema.
+- Interfaz: marca ULTRA4K con acabado metálico plateado/verde, relieve visual y leyenda PREMIUM de cinco estrellas.
+- El nombre de paquete, la lógica IPTV, los reproductores y el flujo de compilación se conservan.
