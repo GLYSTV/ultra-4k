@@ -69,3 +69,8 @@ CAMBIOS DE PANTALLA COMPLETA Y MARCA PREMIUM
 - Android: MainActivity activa modo inmersivo al abrir y al recuperar el foco; oculta hora, señal, batería y navegación del sistema.
 - Interfaz: marca ULTRA4K con acabado metálico plateado/verde, relieve visual y leyenda PREMIUM de cinco estrellas.
 - El nombre de paquete, la lógica IPTV, los reproductores y el flujo de compilación se conservan.
+
+## Novedades (v23)
+- Paleta: se eliminaron los tonos morado, gris azulado y blanco puro. Todo (intro, login, inicio, listas, pestañas, botones del reproductor web y nativo ExoPlayer/VLC, tema de Android y splash) usa negro-verde, verde biche y crema lima.
+- Sesión: si hay datos guardados ("Recordarme"), al volver a la app NO se muestra el login; el intro se mantiene hasta entrar solo. Un fallo de internet ya no borra los datos guardados (solo se borran si la clave es incorrecta).
+- Íconos: icon.png, banner.png, banner-hd.png y los íconos del launcher (glystv-res.zip) se rehicieron en negro-verde con "ULTRA" crema y "4K" verde biche, igual que la app. Fondo del ícono adaptativo: #07100A.

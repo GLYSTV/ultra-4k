@@ -51,6 +51,49 @@ else
   echo "AVISO: no fue posible crear iOS en este entorno. Android continuará normalmente."
 fi
 unzip -oq glystv-res.zip -d android/app/src/main/res
+# 2.2) Tema Android en verde (sin el morado/azul/rosa por defecto de Capacitor) y splash negro-verde
+RES=android/app/src/main/res
+mkdir -p $RES/values $RES/drawable
+cat > $RES/values/colors.xml <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="colorPrimary">#8CC63F</color>
+    <color name="colorPrimaryDark">#07100A</color>
+    <color name="colorAccent">#8CC63F</color>
+    <color name="u4k_bg">#07100A</color>
+</resources>
+XML
+cat > $RES/drawable/splash.xml <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:type="radial" android:gradientRadius="70%p" android:centerX="0.5" android:centerY="0.38"
+        android:startColor="#2C4311" android:endColor="#050702"/>
+</shape>
+XML
+rm -f $RES/drawable/splash.png $RES/drawable-*/splash.png
+cat > $RES/values/styles.xml <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="Theme.AppCompat.DayNight.DarkActionBar">
+        <item name="colorPrimary">@color/colorPrimary</item>
+        <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
+        <item name="colorAccent">@color/colorAccent</item>
+        <item name="android:colorBackground">@color/u4k_bg</item>
+        <item name="android:windowBackground">@color/u4k_bg</item>
+        <item name="android:statusBarColor">@color/u4k_bg</item>
+        <item name="android:navigationBarColor">@color/u4k_bg</item>
+        <item name="android:textColorHighlight">#668CC63F</item>
+    </style>
+    <style name="AppTheme.NoActionBar" parent="AppTheme">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:background">@null</item>
+    </style>
+    <style name="AppTheme.NoActionBarLaunch" parent="AppTheme.NoActionBar">
+        <item name="android:background">@drawable/splash</item>
+    </style>
+</resources>
+XML
 PKG=android/app/src/main/java/com/glystv/app
 MAN=android/app/src/main/AndroidManifest.xml
 
@@ -644,7 +687,7 @@ public class NativePlayerPlugin extends Plugin {
     g.setCornerRadius(26);
     if (focus) {
       g.setColor(Color.rgb(140, 198, 63));
-      g.setStroke(4, Color.WHITE);
+      g.setStroke(4, Color.rgb(236, 248, 216));
     } else if (hl) {
       g.setColor(Color.rgb(62, 104, 28));
       g.setStroke(2, Color.rgb(168, 216, 78));
@@ -658,7 +701,7 @@ public class NativePlayerPlugin extends Plugin {
   private TextView mkBtn(String text, boolean hl) {
     TextView b = new TextView(getActivity());
     b.setText(text);
-    b.setTextColor(Color.WHITE);
+    b.setTextColor(Color.rgb(236, 248, 216));
     b.setTextSize(16);
     b.setGravity(Gravity.CENTER);
     b.setSingleLine(true);
@@ -684,7 +727,7 @@ public class NativePlayerPlugin extends Plugin {
     android.app.Activity a = getActivity();
 
     tTitle = new TextView(a);
-    tTitle.setTextColor(Color.WHITE);
+    tTitle.setTextColor(Color.rgb(236, 248, 216));
     tTitle.setTextSize(22);
     tTitle.setSingleLine(true);
     tTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -717,7 +760,7 @@ public class NativePlayerPlugin extends Plugin {
 
     TextView tTime = new TextView(a);
     tTime.setText("● EN VIVO");
-    tTime.setTextColor(Color.rgb(255, 80, 90));
+    tTime.setTextColor(Color.rgb(168, 216, 78));
     tTime.setTextSize(16);
     tTime.setShadowLayer(4, 1, 1, Color.BLACK);
     tTime.setPadding(12, 12, 12, 12);
@@ -929,7 +972,7 @@ public class VlcPlayerActivity extends Activity {
     root.addView(vlcLayout, new FrameLayout.LayoutParams(-1, -1));
 
     ttl = new TextView(this);
-    ttl.setTextColor(Color.WHITE);
+    ttl.setTextColor(Color.rgb(236, 248, 216));
     ttl.setTextSize(20);
     ttl.setSingleLine(true);
     ttl.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -940,7 +983,7 @@ public class VlcPlayerActivity extends Activity {
     root.addView(ttl, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.START));
 
     status = new TextView(this);
-    status.setTextColor(Color.WHITE);
+    status.setTextColor(Color.rgb(236, 248, 216));
     status.setTextSize(14);
     status.setShadowLayer(5, 2, 2, Color.BLACK);
     status.setPadding(32, 24, 32, 24);
@@ -960,9 +1003,9 @@ public class VlcPlayerActivity extends Activity {
     seek.setKeyProgressIncrement(skipMs);
     /* Solo lo reproducido en verde; el resto gris (antes el filtro teñía todo el fondo) */
     seek.setProgressTintList(android.content.res.ColorStateList.valueOf(BICHE));
-    seek.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.argb(90, 255, 255, 255)));
-    seek.setSecondaryProgressTintList(android.content.res.ColorStateList.valueOf(Color.argb(140, 255, 255, 255)));
-    seek.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+    seek.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.argb(90, 140, 198, 63)));
+    seek.setSecondaryProgressTintList(android.content.res.ColorStateList.valueOf(Color.argb(140, 168, 216, 78)));
+    seek.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.rgb(236, 248, 216)));
     seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
       @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
         if (fromUser && mp != null) { mp.setTime(p); armHide(); }
@@ -972,7 +1015,7 @@ public class VlcPlayerActivity extends Activity {
     });
     line.addView(seek, new LinearLayout.LayoutParams(0, -2, 1f));
     tTime = new TextView(this);
-    tTime.setTextColor(Color.WHITE);
+    tTime.setTextColor(Color.rgb(236, 248, 216));
     tTime.setTextSize(14);
     tTime.setPadding(24, 0, 0, 0);
     line.addView(tTime, new LinearLayout.LayoutParams(-2, -2));
@@ -1015,7 +1058,7 @@ public class VlcPlayerActivity extends Activity {
   private TextView btn(String txt, View.OnClickListener l) {
     final TextView b = new TextView(this);
     b.setText(txt);
-    b.setTextColor(Color.WHITE);
+    b.setTextColor(Color.rgb(236, 248, 216));
     b.setTextSize(14);
     b.setGravity(Gravity.CENTER);
     b.setPadding(22, 12, 22, 12);
@@ -1348,7 +1391,7 @@ public class PlayerActivity extends Activity {
         new FrameLayout.LayoutParams(-1, -1));
 
     status = new TextView(this);
-    status.setTextColor(Color.WHITE);
+    status.setTextColor(Color.rgb(236, 248, 216));
     status.setTextSize(14);
     try {
       status.setTypeface(android.graphics.Typeface.createFromAsset(
@@ -1361,7 +1404,7 @@ public class PlayerActivity extends Activity {
     final TextView ttl = new TextView(this);
     ttlView = ttl;
     parseQueue();
-    ttl.setTextColor(Color.WHITE);
+    ttl.setTextColor(Color.rgb(236, 248, 216));
     ttl.setTextSize(20);
     ttl.setSingleLine(true);
     ttl.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -1586,8 +1629,8 @@ public class PlayerActivity extends Activity {
 
         bar.setPlayedColor(GOLD);
         bar.setScrubberColor(GOLD);
-        bar.setBufferedColor(Color.GRAY);
-        bar.setUnplayedColor(Color.DKGRAY);
+        bar.setBufferedColor(Color.rgb(96, 130, 64));
+        bar.setUnplayedColor(Color.rgb(34, 52, 24));
       }
     }
   }
@@ -1796,7 +1839,7 @@ public class PlayerActivity extends Activity {
         final int w = i;
         final TextView t = new TextView(c);
         t.setText(items[i]);
-        t.setTextColor(Color.WHITE);
+        t.setTextColor(Color.rgb(236, 248, 216));
         t.setTextSize(17);
         t.setPadding((int) (20 * dn), (int) (15 * dn), (int) (20 * dn), (int) (15 * dn));
         t.setFocusable(true);
@@ -2231,11 +2274,11 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
 
     LinearLayout top = new LinearLayout(this);
     top.setOrientation(LinearLayout.HORIZONTAL);
-    tTitle = mkText(20, Color.WHITE);
+    tTitle = mkText(20, Color.rgb(236, 248, 216));
     tTitle.setText(title);
     tTitle.setSingleLine(true);
     top.addView(tTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-    tEngine = mkText(13, Color.WHITE);
+    tEngine = mkText(13, Color.rgb(236, 248, 216));
     tEngine.setBackgroundColor(ACCENT);
     tEngine.setPadding((int) (10 * dn), (int) (4 * dn), (int) (10 * dn), (int) (4 * dn));
     top.addView(tEngine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -2248,17 +2291,17 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
     bar.setMax(1000);
     try { bar.getProgressDrawable().setColorFilter(ACCENT, PorterDuff.Mode.SRC_IN); } catch (Throwable t) { /* opcional */ }
     ovl.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (6 * dn)));
-    tTime = mkText(15, Color.WHITE);
+    tTime = mkText(15, Color.rgb(236, 248, 216));
     ovl.addView(tTime, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-    tHint = mkText(12, Color.LTGRAY);
+    tHint = mkText(12, Color.rgb(170, 190, 145));
     tHint.setText("OK pausa · ◀ ▶ ±10 s · ▲ audio · ▼ subtítulos · MENÚ aspecto");
     ovl.addView(tHint, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
     root.addView(ovl, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-    tStatus = mkText(18, Color.WHITE);
+    tStatus = mkText(18, Color.rgb(236, 248, 216));
     tStatus.setGravity(Gravity.CENTER);
-    tStatus.setBackgroundColor(Color.argb(190, 12, 10, 30));
+    tStatus.setBackgroundColor(Color.argb(190, 8, 16, 6));
     tStatus.setPadding((int) (22 * dn), (int) (14 * dn), (int) (22 * dn), (int) (14 * dn));
     FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
     sp.gravity = Gravity.CENTER;
@@ -2938,9 +2981,9 @@ cat > android/app/src/main/assets/remote.html <<'RSHTML'
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ULTRA4K</title>
 <style>
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#0a1208,#1d3a0f);font-family:system-ui,sans-serif;color:#fff;padding:16px}
-form{width:100%;max-width:420px;background:#0f1014;border:1px solid #343238;border-radius:18px;padding:26px 22px}
-h1{margin:0 0 4px;text-align:center;font-size:28px}h1 b{color:#8cc63f}p{margin:0 0 18px;text-align:center;color:#bbb;font-size:15px}
-input[type=text],input[type=url],input[type=password]{width:100%;height:52px;margin-bottom:14px;border:1px solid #34343b;border-radius:10px;padding:0 14px;font-size:17px;color:#fff;background:#090a0d}
+form{width:100%;max-width:420px;background:#0d130b;border:1px solid #2f4120;border-radius:18px;padding:26px 22px}
+h1{margin:0 0 4px;text-align:center;font-size:28px}h1 b{color:#8cc63f}p{margin:0 0 18px;text-align:center;color:#a8bd94;font-size:15px}
+input[type=text],input[type=url],input[type=password]{width:100%;height:52px;margin-bottom:14px;border:1px solid #2f4120;border-radius:10px;padding:0 14px;font-size:17px;color:#fff;background:#090a0d}
 label{display:block;margin:0 0 16px;font-size:15px;color:#ddd}
 button{width:100%;height:52px;border:0;border-radius:10px;background:linear-gradient(110deg,#5e9e2a,#8cc63f);color:#fff;font-size:17px;font-weight:700}
 #m{margin-top:14px;text-align:center;font-size:15px;min-height:20px}
