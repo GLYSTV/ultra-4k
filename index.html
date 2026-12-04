@@ -996,6 +996,8 @@ class="btn">Subir archivo<input id="file" type="file" accept=".m3u,.m3u8,.txt" h
 <div id="acctModal" class="v4-modal hide" aria-modal="true"><div class="v4-panel"><h3><i class="ln"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></i> Mis listas</h3><p>Guarda varias cuentas y cambia entre ellas sin borrar ninguna.</p><div id="acctList"></div><div class="row"><button class="btn" id="acctAdd">＋ Agregar otra cuenta</button><button class="ghost" id="acctClose">Cerrar</button></div></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.8/hls.min.js"></script><script> 
 var SERVERS = [
+  "https://r3f2ss.cooteg.ch:443",
+  "https://116ss.coot36.ch:443",
   "https://superflash.ovh:443",
   "https://aioplus.online:443",
   "http://aioplus.online:80",
@@ -1198,20 +1200,21 @@ async function ejecutarLogin(isAuto) {
     var cand = SERVERS.slice();
     var pref = norm(($('srv').value||'').trim());
     if(pref){ cand = [pref].concat(cand.filter(function(x){return x!==pref})); }
-    var d = null;
+    var d = null, authBad = false;
     for(var si=0; si<cand.length; si++){
       try{
         var res = await fetchT(cand[si]+'/player_api.php'+q,null,12000);
         if(!res.ok) continue;
         var dj = await res.json();
         if(!dj || !dj.user_info) continue;
-        if(dj.user_info.auth == 0) throw new Error('Usuario o contraseña incorrectos.');
+        if(dj.user_info.auth == 0){ authBad = true; continue; }
         d = dj; s = cand[si]; break;
       }catch(fe){
         if(fe && fe.message==='Usuario o contraseña incorrectos.') throw fe;
         /* error de red o de servidor: se prueba el siguiente */
       }
     }
+    if(!d && authBad) throw new Error('Usuario o contraseña incorrectos.');
     if(!d) throw new Error('No se pudo conectar con ningún servidor. Revisa tu internet e inténtalo de nuevo.');
 
     var cats = {}; 
