@@ -293,6 +293,28 @@ final class NetKit {
   private static boolean dohTried = false;
   private static OkHttpClient base;
 
+  /* Identifica formatos declarados por la URL cuando el servidor usa rutas sin extensión.
+     No adivina el formato de endpoints opacos como /play/ID: esos quedan al detector
+     automático de Media3 para evitar forzar un MIME incorrecto. */
+  static androidx.media3.common.MediaItem mediaItemForUrl(String rawUrl) {
+    String mime = null;
+    try {
+      String path = java.net.URI.create(rawUrl).getPath();
+      String p = path == null ? "" : path.toLowerCase(java.util.Locale.ROOT);
+      if (p.endsWith(".m3u8") || p.endsWith("/hls") || p.endsWith("/hls/playlist")) {
+        mime = androidx.media3.common.MimeTypes.APPLICATION_M3U8;
+      } else if (p.endsWith(".mpd")) {
+        mime = androidx.media3.common.MimeTypes.APPLICATION_MPD;
+      } else if (p.endsWith(".ts") || p.endsWith("/ts")) {
+        mime = androidx.media3.common.MimeTypes.VIDEO_MP2T;
+      }
+    } catch (Throwable ignored) { /* URL no estándar: Media3 usa detección automática */ }
+    androidx.media3.common.MediaItem.Builder b =
+        new androidx.media3.common.MediaItem.Builder().setUri(rawUrl);
+    if (mime != null) b.setMimeType(mime);
+    return b.build();
+  }
+
   private static synchronized DnsOverHttps doh() {
     if (dohTried) return doh;
     dohTried = true;
@@ -676,7 +698,7 @@ public class NativePlayerPlugin extends Plugin {
           .buildUpon().clearOverridesOfType(C.TRACK_TYPE_AUDIO).build());
     } catch (Exception e) { /* opcional */ }
     updateLabels();
-    player.setMediaItem(MediaItem.fromUri(url));
+    player.setMediaItem(NetKit.mediaItemForUrl(url));
     player.prepare();
     player.play();
   }
@@ -2013,7 +2035,7 @@ public class PlayerActivity extends Activity {
     t0 = android.os.SystemClock.elapsedRealtime();
     long saved = 0;
     if (!retried) saved = getSharedPreferences(PREFS, MODE_PRIVATE).getLong(resumeKey, 0);
-    MediaItem item = MediaItem.fromUri(url);
+    MediaItem item = NetKit.mediaItemForUrl(url);
     if (saved > 0) {
       player.setMediaItem(item, saved);
       resumeNote = "\nRetomando desde " + fmt(saved);

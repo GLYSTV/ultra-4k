@@ -74,3 +74,13 @@ CAMBIOS DE PANTALLA COMPLETA Y MARCA PREMIUM
 - Paleta: se eliminaron los tonos morado, gris azulado y blanco puro. Todo (intro, login, inicio, listas, pestañas, botones del reproductor web y nativo ExoPlayer/VLC, tema de Android y splash) usa negro-verde, verde biche y crema lima.
 - Sesión: si hay datos guardados ("Recordarme"), al volver a la app NO se muestra el login; el intro se mantiene hasta entrar solo. Un fallo de internet ya no borra los datos guardados (solo se borran si la clave es incorrecta).
 - Íconos: icon.png, banner.png, banner-hd.png y los íconos del launcher (glystv-res.zip) se rehicieron en negro-verde con "ULTRA" crema y "4K" verde biche, igual que la app. Fondo del ícono adaptativo: #07100A.
+
+
+## Novedades (v25 — identificación de formato para Media3)
+- El reproductor ahora declara MIME HLS para URLs `.m3u8`, DASH para `.mpd` y MPEG-TS para `.ts` o rutas terminadas en `/ts`.
+- Los enlaces opacos como `/play/ID` no se fuerzan a un formato: Media3 conserva su detección automática para evitar clasificaciones incorrectas.
+- La mejora se aplica al reproductor principal y al reproductor nativo integrado. VLC/MPV conservan sus rutas de respaldo.
+- No se cambia `appId` (`com.glystv.app`), nombre visible, número de paquete ni configuración/secretos de firma.
+- MPV sigue siendo opcional: el workflow/script informa si `libmpv.so` quedó dentro del APK.
+
+Nota de validación: el ZIP contiene el código fuente y el workflow de compilación. Para obtener un APK de actualización válido debe ejecutarse GitHub Actions con los cuatro secretos de firma originales de ULTRA4K.
