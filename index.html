@@ -834,7 +834,7 @@ window.addEventListener('keydown',function(e){
 .hd .ultra-brand .ultra-word{background:linear-gradient(180deg,#ecf8d8 0%,#dce5df 28%,#87938a 52%,#f8fff9 67%,#7d897f 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
 .hd .ultra-brand strong{font-size:1.08em;background:linear-gradient(180deg,#caffd7 0%,#31ed80 38%,#087c3c 76%,#baffcf 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
 .hd .ultra-brand .premium-mark{flex-basis:100%;font-size:9px;letter-spacing:3px;color:#d7b34a;text-shadow:0 2px 5px #000;font-weight:800;margin-top:4px}
-</style></head><body><div id="intro" aria-label="Introducción ULTRA4K"><div class="intro-glow"></div><div
+</style><link rel="preconnect" href="https://r3f2ss.cooteg.ch" crossorigin><link rel="dns-prefetch" href="https://r3f2ss.cooteg.ch"><link rel="preconnect" href="https://116ss.coot36.ch" crossorigin><link rel="dns-prefetch" href="https://116ss.coot36.ch"><link rel="preconnect" href="https://superflash.ovh" crossorigin><link rel="dns-prefetch" href="https://superflash.ovh"><link rel="preconnect" href="https://aioplus.online" crossorigin><link rel="dns-prefetch" href="https://aioplus.online"></head><body><div id="intro" aria-label="Introducción ULTRA4K"><div class="intro-glow"></div><div
 class="intro-mark" aria-label="ULTRA4K"><span>ULTRA</span><b>4K</b></div><div
 class="intro-line"></div><div class="intro-tag">TU ENTRETENIMIENTO · EN UN SOLO
 LUGAR</div><div class="intro-loader"><i></i></div><div class="intro-sub">Preparando tu experiencia</div></div><section id="login"><div class="logo"><img src="logo.png" alt=""
@@ -874,7 +874,7 @@ style="font-size:15px;padding:8px 12px"></button></div><div id="glysTop"><span c
 <div class="search-header-container"><div class="search-wrapper"><button id="searchBtn"
 title="Buscar en lista" aria-label="Buscar"></button><input id="q" type="search"
 placeholder="Buscar..."></div></div><button id="back" class="lnk hide">← Volver a la
-lista</button><div id="msg"></div><div id="list"></div></div><div id="right"><div id="pv"><video id="v" playsinline autoplay></video>
+lista</button><div id="msg"></div><div id="list"></div></div><div id="right"><div id="pv"><video id="v" playsinline autoplay preload="auto"></video>
 <div class="pv-top" id="pvTop"><span id="pvTitle"></span><span id="pvLive" class="pv-livebadge hide">● EN VIVO</span></div>
 <div class="player-overlay-controls" id="pvCtl">
   <div class="pv-sec">
@@ -1174,6 +1174,39 @@ try{
   }
 }catch(e){} 
 
+
+/* ===== v27: carrera de servidores + caché de canales (entrada instantánea) ===== */
+function raceServers(cand,q){
+  return new Promise(function(resolve){
+    var pending=cand.length,authBad=false,done=false,timers=[];
+    function fin(r){if(done)return;done=true;timers.forEach(clearTimeout);resolve(r)}
+    cand.forEach(function(sv,i){
+      timers.push(setTimeout(function(){
+        if(done)return;
+        fetchT(sv+'/player_api.php'+q,null,12000).then(function(res){if(!res.ok)throw 0;return res.json()}).then(function(dj){
+          if(!dj||!dj.user_info)throw 0;
+          if(dj.user_info.auth==0){authBad=true;throw 0}
+          fin({d:dj,s:sv,authBad:false});
+        }).catch(function(){if(--pending===0)fin({d:null,s:null,authBad:authBad})});
+      },i===0?0:300+(i-1)*200));
+    });
+  });
+}
+function liveCacheSave(s,u,rows,groups){
+  try{localStorage.setItem('tv_cache',JSON.stringify({u:u,s:s,t:Date.now(),g:groups,c:rows}))}
+  catch(e){try{localStorage.removeItem('tv_cache')}catch(e2){}}
+}
+function liveCacheRead(u){
+  try{var c=JSON.parse(localStorage.getItem('tv_cache')||'null');
+    if(c&&c.u===u&&Array.isArray(c.c)&&c.c.length&&Array.isArray(c.g))return c}catch(e){}
+  return null;
+}
+function liveBuild(s,u,p,rows,groups){
+  return rows.map(function(r){
+    var ext=r[4]||'ts',base=s+'/live/'+enc(u)+'/'+enc(p)+'/'+r[3];
+    return {name:r[0],group:groups[r[1]]||'',logo:r[2]||'',url:base+'.'+ext,alternatives:[base+'.m3u8',base+'.ts',base+'.mp4']};
+  });
+}
 // FUNCIÓN DE INICIO DE SESIÓN CORREGIDA (Manual, Segura y con manejo completo de CORS/Protocolo)
 async function ejecutarLogin(isAuto) {
   var u=$('usr').value.trim();
@@ -1193,6 +1226,25 @@ async function ejecutarLogin(isAuto) {
     btn.disabled = true;
     btn.textContent = 'Entrando…';
   }
+  var bgMode = false;
+  if(isAuto){
+    var cc = liveCacheRead(u);
+    if(cc){
+      try{
+        var cs = norm(cc.s||s);
+        sess = {s: cs, u: u, p: p};
+        data = {live: liveBuild(cs,u,p,cc.c,cc.g), vod: null, series: null};
+        catsCache = {}; strCache = {}; allCache = {};
+        $('tabs').classList.remove('hide');
+        $('m3ubox').classList.add('hide');
+        show(true);
+        showHome();
+        try{if(window.u4kPrefetch)window.u4kPrefetch()}catch(e){}
+        try{window.u4kIntroDone&&window.u4kIntroDone()}catch(e){}
+        bgMode = true;
+      }catch(e){ bgMode = false; }
+    }
+  }
 
   try {
     var q = '?username='+enc(u)+'&password='+enc(p); 
@@ -1200,20 +1252,9 @@ async function ejecutarLogin(isAuto) {
     var cand = SERVERS.slice();
     var pref = norm(($('srv').value||'').trim());
     if(pref){ cand = [pref].concat(cand.filter(function(x){return x!==pref})); }
-    var d = null, authBad = false;
-    for(var si=0; si<cand.length; si++){
-      try{
-        var res = await fetchT(cand[si]+'/player_api.php'+q,null,12000);
-        if(!res.ok) continue;
-        var dj = await res.json();
-        if(!dj || !dj.user_info) continue;
-        if(dj.user_info.auth == 0){ authBad = true; continue; }
-        d = dj; s = cand[si]; break;
-      }catch(fe){
-        if(fe && fe.message==='Usuario o contraseña incorrectos.') throw fe;
-        /* error de red o de servidor: se prueba el siguiente */
-      }
-    }
+    var rc = await raceServers(cand,q);
+    var d = rc.d, authBad = rc.authBad;
+    if(d) s = rc.s;
     if(!d && authBad) throw new Error('Usuario o contraseña incorrectos.');
     if(!d) throw new Error('No se pudo conectar con ningún servidor. Revisa tu internet e inténtalo de nuevo.');
 
@@ -1228,17 +1269,14 @@ async function ejecutarLogin(isAuto) {
     var ls = await lsP;
     if(!Array.isArray(ls)) ls = [];
 
-    var live = ls.map(function(c){ 
-      var ext = (c.container_extension||'').replace(/^\./,'') || 'ts'; 
-      var base = s+'/live/'+enc(u)+'/'+enc(p)+'/'+c.stream_id; 
-      return {
-        name: c.name,
-        group: cats[c.category_id]||'',
-        logo: c.stream_icon||'', 
-        url: base+'.'+ext, 
-        alternatives: [base+'.m3u8', base+'.ts', base+'.mp4']
-      }; 
-    }); 
+    var groups = [], gidx = {};
+    var rows = ls.map(function(c){
+      var gname = cats[c.category_id]||'';
+      if(gidx[gname]===undefined){gidx[gname]=groups.length;groups.push(gname)}
+      return [c.name, gidx[gname], c.stream_icon||'', c.stream_id, (c.container_extension||'').replace(/^\./,'') || 'ts'];
+    });
+    var live = liveBuild(s,u,p,rows,groups);
+    if(live.length) liveCacheSave(s,u,rows,groups);
 
     try {
       if($('rem') && $('rem').checked) {
@@ -1248,6 +1286,12 @@ async function ejecutarLogin(isAuto) {
       }
     }catch(e){} 
 
+    if(bgMode){
+      if(sess && sess.s!==s) sess.s = s;
+      if(data) data.live = live;
+      try{ if(!$('home').classList.contains('hide')) renderHome(); }catch(e){}
+      return;
+    }
     sess = {s: s, u: u, p: p};
     data = {live: live, vod: null, series: null};
     catsCache = {};
@@ -1260,6 +1304,13 @@ async function ejecutarLogin(isAuto) {
     try{if(window.u4kPrefetch)window.u4kPrefetch()}catch(e){}
 
   } catch(e) {
+    if(bgMode){
+      if(e && e.message==='Usuario o contraseña incorrectos.'){
+        try{localStorage.removeItem('tv_cred');localStorage.removeItem('tv_cache')}catch(err){}
+        location.reload();
+      }
+      return;
+    }
     if(!isAuto && errEl) {
       errEl.textContent = (e instanceof TypeError)?'El servidor no responde. Revisa la dirección y tu conexión a internet.':(e instanceof SyntaxError)?'El servidor no devolvió datos válidos. Revisa la URL.':((e&&e.message)||'No se pudo conectar.');
     } else if(isAuto && e && e.message==='Usuario o contraseña incorrectos.') {
@@ -1375,7 +1426,7 @@ function webPlay(c){
     v.onplaying=function(){playing=true;cleanupTimer();$('now').textContent='Reproduciendo: '+c.name}; 
     var isHls=/\.m3u8(?:\?|$)/i.test(url)||/hls|playlist/i.test(url); 
     if(isHls&&window.Hls&&Hls.isSupported()){ 
-      hls=new Hls({startFragPrefetch:true,abrEwmaDefaultEstimate:4000000});
+      hls=new Hls({startFragPrefetch:true,abrEwmaDefaultEstimate:6000000,abrBandWidthFactor:.9,abrBandWidthUpFactor:.75,enableWorker:true,lowLatencyMode:false,maxBufferLength:20,maxMaxBufferLength:40,maxBufferSize:60*1000*1000,backBufferLength:10,liveSyncDurationCount:2,liveMaxLatencyDurationCount:6,manifestLoadingTimeOut:8000,manifestLoadingMaxRetry:2,levelLoadingTimeOut:8000,fragLoadingTimeOut:12000,fragLoadingMaxRetry:3,fragLoadingRetryDelay:400,nudgeMaxRetry:6});
       hls.on(Hls.Events.ERROR,function(ev,d){if(d.fatal&&!playing){cleanupTimer();tryUrl()}}); 
       hls.on(Hls.Events.MANIFEST_PARSED,function(){v.play().catch(function(){})}); 
       hls.loadSource(url);
@@ -1384,7 +1435,7 @@ function webPlay(c){
       v.src=url;
       v.play().catch(function(){}); 
     } 
-    timeoutId=setTimeout(function(){if(!playing)tryUrl()},15000); 
+    timeoutId=setTimeout(function(){if(!playing)tryUrl()},10000); 
   } 
   tryUrl(); 
 } 
@@ -1586,7 +1637,7 @@ $('out').onclick=function(){
   v.pause();
   v.removeAttribute('src'); 
   chans=[];cur=-1;sess=null;
-  try{localStorage.removeItem('tv_cred');}catch(e){} 
+  try{localStorage.removeItem('tv_cred');localStorage.removeItem('tv_cache');}catch(e){} 
   $('pwd').value=''; 
   $('home').classList.add('hide');
   $('lv').classList.add('hide');

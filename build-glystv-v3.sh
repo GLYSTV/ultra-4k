@@ -556,9 +556,9 @@ public class NativePlayerPlugin extends Plugin {
     androidx.media3.datasource.DataSource.Factory http = NetKit.factory("VLC/3.0.18 LibVLC/3.0.18", 8000, 15000);
     DefaultRenderersFactory rf = new DefaultRenderersFactory(getActivity())
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER);
-    int profile = getActivity().getSharedPreferences("glystv_prefs", android.content.Context.MODE_PRIVATE).getInt("buffer", 1);
-    int[] previewBuffer = profile == 0 ? new int[]{2500, 10000, 500, 1500} :
-        (profile == 2 ? new int[]{10000, 30000, 2000, 4000} : new int[]{5000, 15000, 1000, 2500});
+    int profile = getActivity().getSharedPreferences("glystv_prefs", android.content.Context.MODE_PRIVATE).getInt("buffer", 0);
+    int[] previewBuffer = profile == 0 ? new int[]{1500, 12000, 250, 1000} :
+        (profile == 2 ? new int[]{8000, 30000, 1500, 3000} : new int[]{3000, 15000, 500, 1500});
     androidx.media3.exoplayer.DefaultLoadControl pvLc =
         new androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(previewBuffer[0], previewBuffer[1], previewBuffer[2], previewBuffer[3])
@@ -1042,8 +1042,8 @@ public class VlcPlayerActivity extends Activity {
     setContentView(root);
 
     ArrayList<String> o = new ArrayList<>();
-    o.add("--network-caching=1500");
-    o.add("--live-caching=1500");
+    o.add("--network-caching=500");
+    o.add("--live-caching=500");
     o.add("--http-reconnect");
     o.add("--avcodec-hw=any");
     o.add("--audio-time-stretch");
@@ -1075,8 +1075,8 @@ public class VlcPlayerActivity extends Activity {
     Media m = new Media(libVLC, Uri.parse(url));
     m.setHWDecoderEnabled(true, false);
     m.addOption(":http-user-agent=VLC/3.0.18 LibVLC/3.0.18");
-    int profile = getSharedPreferences("glystv_prefs", MODE_PRIVATE).getInt("buffer", 1);
-    int networkCache = profile == 0 ? 500 : (profile == 2 ? 2500 : 1200);
+    int profile = getSharedPreferences("glystv_prefs", MODE_PRIVATE).getInt("buffer", 0);
+    int networkCache = profile == 0 ? 300 : (profile == 2 ? 2000 : 800);
     m.addOption(":network-caching=" + networkCache);
     m.addOption(":live-caching=" + networkCache);
     mp.setMedia(m);
@@ -1449,9 +1449,9 @@ public class PlayerActivity extends Activity {
     int[] bd;
     int targetBytes;
     switch (bufProfile) {
-      case 0:  bd = new int[]{2500, 10000, 500, 1500}; targetBytes = 16 * 1024 * 1024; break; /* Rápido: zapping ágil */
-      case 2:  bd = new int[]{10000, 30000, 2000, 4000}; targetBytes = 40 * 1024 * 1024; break; /* Estable: sin reservar 120 s */
-      default: bd = new int[]{5000, 15000, 1000, 2500}; targetBytes = 24 * 1024 * 1024; break; /* Normal */
+      case 0:  bd = new int[]{2000, 20000, 250, 1000}; targetBytes = 32 * 1024 * 1024; break; /* Rápido: zapping ágil */
+      case 2:  bd = new int[]{8000, 30000, 1500, 3000}; targetBytes = 40 * 1024 * 1024; break; /* Estable: sin reservar 120 s */
+      default: bd = new int[]{3000, 15000, 500, 1500}; targetBytes = 24 * 1024 * 1024; break; /* Normal */
     }
     androidx.media3.exoplayer.DefaultLoadControl.Builder lcb =
         new androidx.media3.exoplayer.DefaultLoadControl.Builder()
@@ -1893,11 +1893,11 @@ public class PlayerActivity extends Activity {
   }
 
   /* Perfiles de búfer (se guardan y se aplican en la siguiente reproducción) */
-  private static final String[] BUF_NAMES = {"Rápido", "Normal", "Estable"};
+  private static final String[] BUF_NAMES = {"Ultra (más rápido)", "Normal", "Estable"};
 
   private int bufferProfile() {
-    int b = getSharedPreferences("glystv_prefs", MODE_PRIVATE).getInt("buffer", 1);
-    return (b < 0 || b > 2) ? 1 : b;
+    int b = getSharedPreferences("glystv_prefs", MODE_PRIVATE).getInt("buffer", 0);
+    return (b < 0 || b > 2) ? 0 : b;
   }
 
   private void pickBuffer() {
@@ -2410,9 +2410,9 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
   private void startVlc() throws Exception {
     Class<?> cLib = Class.forName("org.videolan.libvlc.LibVLC");
     ArrayList<String> o = new ArrayList<>();
-    o.add("--network-caching=3000");
-    o.add("--live-caching=3000");
-    o.add("--file-caching=3000");
+    o.add("--network-caching=800");
+    o.add("--live-caching=800");
+    o.add("--file-caching=800");
     o.add("--http-reconnect");
     o.add("--http-user-agent=" + UA);
     libVlc = build(cLib, getApplicationContext(), o);
@@ -2425,7 +2425,7 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
 
     Class<?> cMedia = Class.forName("org.videolan.libvlc.Media");
     Object media = build(cMedia, libVlc, android.net.Uri.parse(curUrl));
-    try { call(media, "addOption", ":network-caching=3000"); } catch (Throwable t) { /* opcional */ }
+    try { call(media, "addOption", ":network-caching=800"); } catch (Throwable t) { /* opcional */ }
     try { call(media, "addOption", ":http-reconnect"); } catch (Throwable t) { /* opcional */ }
     try { call(media, "setHWDecoderEnabled", Boolean.TRUE, Boolean.FALSE); } catch (Throwable t) { /* opcional */ }
     call(vlcMp, "setMedia", media);
@@ -2516,12 +2516,19 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
       mpvOpt("ao", "audiotrack,opensles");
       mpvOpt("user-agent", UA);
       mpvOpt("cache", "yes");
-      int profile = getSharedPreferences("glystv_prefs", MODE_PRIVATE).getInt("buffer", 1);
-      int cacheSecs = profile == 0 ? 5 : (profile == 2 ? 20 : 10);
-      String cacheBytes = profile == 0 ? "12582912" : (profile == 2 ? "33554432" : "20971520");
+      int profile = getSharedPreferences("glystv_prefs", MODE_PRIVATE).getInt("buffer", 0);
+      int cacheSecs = profile == 0 ? 8 : (profile == 2 ? 20 : 12);
+      String cacheBytes = profile == 0 ? "25165824" : (profile == 2 ? "33554432" : "25165824");
       mpvOpt("cache-secs", String.valueOf(cacheSecs));
       mpvOpt("demuxer-max-bytes", cacheBytes);
-      mpvOpt("network-timeout", "25");
+      mpvOpt("network-timeout", "15");
+      mpvOpt("cache-pause-initial", "no");
+      mpvOpt("cache-pause-wait", "0.5");
+      mpvOpt("demuxer-readahead-secs", "6");
+      mpvOpt("vd-lavc-fast", "yes");
+      mpvOpt("vd-lavc-threads", "4");
+      mpvOpt("audio-buffer", "0.2");
+      mpvOpt("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=3");
       mpvOpt("tls-verify", "yes");
       mpvOpt("keep-open", "no");
       mpvOpt("idle", "yes");
