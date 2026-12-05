@@ -3934,7 +3934,7 @@ body{color:#ecf8d8}
   function pushList(){
     if(!NP||!NP.channels)return;
     var o=Math.max(0,cur-150),e=Math.min(chans.length,cur+151);
-    try{NP.channels({names:chans.slice(o,e).map(function(x){return x.name||''}),off:o,cur:cur}).catch(function(){})}catch(x){}
+    try{NP.channels({names:chans.slice(o,e).map(function(x){return x.name||''}),off:o,urls:chans.slice(o,e).map(function(x){return x.url||''}),cur:cur}).catch(function(){})}catch(x){}
   }
   function pick(list){
     var t=Date.now()/1000;now=nxt=null;

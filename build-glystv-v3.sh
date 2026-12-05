@@ -442,6 +442,8 @@ public class NativePlayerPlugin extends Plugin {
   private FrameLayout topBar;
   private org.json.JSONArray chNames = new org.json.JSONArray();
   private int chOff = 0, chCur = -1;
+  private org.json.JSONArray chUrls = new org.json.JSONArray();
+  private final java.util.HashSet<String> vlcUrls = new java.util.HashSet<>();
   private int tryN = 0, gen = 0;
   private String baseUrl = "";
   private androidx.media3.datasource.okhttp.OkHttpDataSource.Factory httpF;
@@ -604,6 +606,19 @@ public class NativePlayerPlugin extends Plugin {
         .build();
     player.addListener(new Player.Listener() {
       @Override
+      public void onTracksChanged(Tracks tracks) {
+        if (!full || baseUrl.isEmpty()) return;
+        boolean hasAudio = false, ok = false;
+        for (Tracks.Group g : tracks.getGroups()) {
+          if (g.getType() == C.TRACK_TYPE_AUDIO) {
+            hasAudio = true;
+            if (g.isSelected()) ok = true;
+          }
+        }
+        if (hasAudio && !ok) toVlc();
+      }
+
+      @Override
       public void onPlayerError(PlaybackException e) {
         if (nextTry()) return;
         JSObject o = new JSObject();
@@ -667,6 +682,7 @@ public class NativePlayerPlugin extends Plugin {
   private void setFull(boolean on) {
     full = on;
     if (!on) closeList();
+    if (on && holder != null && vlcUrls.contains(baseUrl)) holder.post(() -> toVlc());
     applyLayout();
     if (holder != null) holder.setFocusable(on);
     if (tTitle != null) {
@@ -818,7 +834,7 @@ public class NativePlayerPlugin extends Plugin {
     row.setOrientation(LinearLayout.HORIZONTAL);
     TextView bPrev = barBtn("|\u25C0", "Canal anterior");
     bFull = barBtn("\u2630", "Lista de canales");
-    TextView bAsp = barBtn("\u25A3", "Relaci\u00f3n de aspecto");
+    TextView bAsp = barBtn("\u25A3", "Aspecto");
     TextView bOpt = barBtn("\u2699", "Audio y ajustes");
     TextView bNextC = barBtn("\u25B6|", "Canal siguiente");
     row.addView(bPrev, lp(0, 1f, 6));
@@ -967,6 +983,33 @@ public class NativePlayerPlugin extends Plugin {
     }, 15000);
   }
 
+  /* El audio del canal no lo decodifica ExoPlayer (p. ej. MP2/AAC-LATM): abrir VLC, que decodifica todo */
+  private void toVlc() {
+    if (baseUrl.isEmpty()) return;
+    vlcUrls.add(baseUrl);
+    if (player != null) player.pause();
+    StringBuilder us = new StringBuilder();
+    StringBuilder ts = new StringBuilder();
+    int idx = chCur - chOff;
+    boolean q = idx >= 0 && idx < chUrls.length() && chUrls.length() == chNames.length();
+    if (q) {
+      for (int i = 0; i < chUrls.length(); i++) {
+        if (i > 0) { us.append("\n"); ts.append("\n"); }
+        us.append(chUrls.optString(i, ""));
+        ts.append(chNames.optString(i, "").replace("\n", " "));
+      }
+    }
+    closeFull();
+    Intent it = new Intent(getContext(), VlcPlayerActivity.class);
+    it.putExtra("engine", "vlc");
+    it.putExtra("url", q ? chUrls.optString(idx, baseUrl) : baseUrl);
+    it.putExtra("title", title);
+    it.putExtra("urls", q ? us.toString() : "");
+    it.putExtra("titles", q ? ts.toString() : "");
+    it.putExtra("idx", q ? idx : 0);
+    getActivity().startActivity(it);
+  }
+
   private boolean nextTry() {
     if (tryN + 1 >= maxTries()) return false;
     tryN++;
@@ -1055,6 +1098,8 @@ public class NativePlayerPlugin extends Plugin {
   public void channels(final PluginCall call) {
     org.json.JSONArray names = call.getArray("names");
     chNames = names == null ? new org.json.JSONArray() : names;
+    org.json.JSONArray us = call.getArray("urls");
+    chUrls = us == null ? new org.json.JSONArray() : us;
     chOff = call.getInt("off", 0);
     chCur = call.getInt("cur", -1);
     call.resolve();
