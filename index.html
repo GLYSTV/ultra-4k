@@ -3530,7 +3530,7 @@ button:focus-visible .ln svg,.ghost:focus-visible .ln svg,.btn:focus-visible .ln
 
 /* ===== Actualización automática de la app ===== */
 (function(){
-  var BUILD=parseInt('__BUILD__',10)||0;               /* lo estampa el script de compilación */
+  var BUILD=window.__U4K_BUILD||parseInt('__BUILD__',10)||0;               /* lo estampa el script de compilación */
   var REPO='glystv/ultra-4k';                          /* repositorio donde se publican los APK */
   var API='https://api.github.com/repos/'+REPO+'/releases/latest';
   function $(i){return document.getElementById(i)}
@@ -3593,6 +3593,28 @@ button:focus-visible .ln svg,.ghost:focus-visible .ln svg,.btn:focus-visible .ln
   if($('updGo'))$('updGo').onclick=install;
   if($('updLater'))$('updLater').onclick=function(){if(info)lss('upd_snooze_'+info.n,String(Date.now()+864e5));hide()};
   if($('updCheck'))$('updCheck').onclick=function(){check(true)};
+
+  /* ===== Actualizar solo la interfaz (sin compilar APK): release ui-latest ===== */
+  var UIV=parseInt('__UIV__',10)||0;
+  function checkUi(){
+    return fetchT('https://api.github.com/repos/'+REPO+'/releases/tags/ui-latest',{cache:'no-store',headers:{'Accept':'application/vnd.github+json'}},15000)
+      .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json()})
+      .then(function(j){
+        var a=(j.assets||[]).filter(function(x){return /^ui-\d+\.html$/.test(x.name||'')})[0];
+        if(!a||!/^https:\/\/github\.com\//.test(a.browser_download_url||''))return;
+        var v=+/\d+/.exec(a.name)[0],cur=0;
+        try{var c=JSON.parse(lsg('u4k_ui')||'null');cur=(c&&c.v)||0}catch(e){}
+        if(v<=Math.max(UIV,cur))return;
+        return fetchT(a.browser_download_url,{cache:'no-store'},60000)
+          .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})
+          .then(function(t){
+            if(t.length<20000||t.indexOf('data-glys-'+'protected')<0)return;
+            lss('u4k_ui',JSON.stringify({v:v,html:t}));
+            say('Interfaz actualizada. Se aplicará al reiniciar la app');
+          });
+      }).catch(function(){});
+  }
+  if(native&&UIV){setTimeout(checkUi,9000);setInterval(checkUi,216e5)}
 
   /* comprobación automática: al abrir y cada 6 horas mientras la app siga abierta */
   if(native&&BUILD){setTimeout(function(){check(false)},5000);setInterval(function(){check(false)},216e5)}

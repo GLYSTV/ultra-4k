@@ -10,7 +10,9 @@ cp index.html www/
 # 1.1) Número de compilación (lo usa la app para saber si hay una versión más nueva)
 BUILD_NUMBER="${BUILD_NUMBER:-${GITHUB_RUN_NUMBER:-0}}"
 VC="$BUILD_NUMBER"; [ "$VC" -ge 1 ] 2>/dev/null || VC=1
-sed -i "s/__BUILD__/${BUILD_NUMBER}/" www/index.html
+UIV="${UIV:-$(date -u +%Y%m%d%H%M)}"
+export BUILD_NUMBER UIV
+sed -i "s/__BUILD__/${BUILD_NUMBER}/; s/__UIV__/${UIV}/" www/index.html
 # 1.2) Ocultar el código de index.html dentro del APK (cifrado + cargador)
 if [ -f tools/protect.mjs ]; then node tools/protect.mjs www/index.html; fi
 
@@ -94,11 +96,11 @@ cat > $RES/values/styles.xml <<'XML'
     </style>
 </resources>
 XML
-PKG=android/app/src/main/java/com/glystv/app
+PKG=android/app/src/main/java/com/ultra4k/app
 MAN=android/app/src/main/AndroidManifest.xml
 
 cat > $PKG/MainActivity.java <<'JAVA'
-package com.glystv.app;
+package com.ultra4k.app;
 
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
@@ -153,7 +155,7 @@ public class MainActivity extends BridgeActivity {
 JAVA
 
 cat > $PKG/ApkUpdaterPlugin.java <<'UPDJAVA'
-package com.glystv.app;
+package com.ultra4k.app;
 
 import android.content.Intent;
 import android.net.Uri;
@@ -264,7 +266,7 @@ cat > android/app/src/main/res/xml/file_paths.xml <<'XMLPATHS'
 XMLPATHS
 
 cat > $PKG/NetKit.java <<'NETJAVA'
-package com.glystv.app;
+package com.ultra4k.app;
 
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import java.net.InetAddress;
@@ -395,7 +397,7 @@ final class NetKit {
 NETJAVA
 
 cat > $PKG/NativePlayerPlugin.java <<'JAVA'
-package com.glystv.app;
+package com.ultra4k.app;
 
 import android.content.Intent;
 import android.graphics.Color;
@@ -591,7 +593,7 @@ public class NativePlayerPlugin extends Plugin {
     httpF = (androidx.media3.datasource.okhttp.OkHttpDataSource.Factory) http;
     DefaultRenderersFactory rf = new DefaultRenderersFactory(getActivity())
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER);
-    int profile = getActivity().getSharedPreferences("glystv_prefs", android.content.Context.MODE_PRIVATE).getInt("buffer", 0);
+    int profile = getActivity().getSharedPreferences("ultra4k_prefs", android.content.Context.MODE_PRIVATE).getInt("buffer", 0);
     int[] previewBuffer = profile == 0 ? new int[]{1500, 12000, 250, 1000} :
         (profile == 2 ? new int[]{8000, 30000, 1500, 3000} : new int[]{3000, 15000, 500, 1500});
     androidx.media3.exoplayer.DefaultLoadControl pvLc =
@@ -1169,7 +1171,7 @@ public class NativePlayerPlugin extends Plugin {
 JAVA
 
 cat > $PKG/VlcPlayerActivity.java <<'JAVA'
-package com.glystv.app;
+package com.ultra4k.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -1196,7 +1198,7 @@ import org.videolan.libvlc.util.VLCVideoLayout;
 /* Reproductor VLC (libVLC) de ULTRA4K: todos los códecs y protocolos de VLC */
 public class VlcPlayerActivity extends Activity {
   private static final int BICHE = Color.rgb(140, 198, 63);
-  private static final String PREFS = "glystv_resume";
+  private static final String PREFS = "ultra4k_resume";
 
   private LibVLC libVLC;
   private MediaPlayer mp;
@@ -1246,7 +1248,7 @@ public class VlcPlayerActivity extends Activity {
       qTitles = t == null ? new String[0] : t.split("\n");
       qIdx = getIntent().getIntExtra("idx", 0);
     }
-    skipMs = getSharedPreferences("glystv_prefs", MODE_PRIVATE).getInt("skip", 10000);
+    skipMs = getSharedPreferences("ultra4k_prefs", MODE_PRIVATE).getInt("skip", 10000);
 
     FrameLayout root = new FrameLayout(this);
     root.setBackgroundColor(Color.BLACK);
@@ -1357,7 +1359,7 @@ public class VlcPlayerActivity extends Activity {
     Media m = new Media(libVLC, Uri.parse(url));
     m.setHWDecoderEnabled(true, false);
     m.addOption(":http-user-agent=VLC/3.0.18 LibVLC/3.0.18");
-    int profile = getSharedPreferences("glystv_prefs", MODE_PRIVATE).getInt("buffer", 0);
+    int profile = getSharedPreferences("ultra4k_prefs", MODE_PRIVATE).getInt("buffer", 0);
     int networkCache = profile == 0 ? 300 : (profile == 2 ? 2000 : 800);
     m.addOption(":network-caching=" + networkCache);
     m.addOption(":live-caching=" + networkCache);
@@ -1589,7 +1591,7 @@ public class VlcPlayerActivity extends Activity {
 JAVA
 
 cat > $PKG/PlayerActivity.java <<'JAVA'
-package com.glystv.app;
+package com.ultra4k.app;
 
 import android.app.Activity;
 import android.graphics.Color;
@@ -1624,7 +1626,7 @@ public class PlayerActivity extends Activity {
   private long t0 = 0;
   private String retryInfo = "";
   private int nRetries = 0;
-  private static final String PREFS = "glystv_resume";
+  private static final String PREFS = "ultra4k_resume";
   private String resumeKey = "";
   private String resumeNote = "";
   private TextView ttlView;
@@ -1988,7 +1990,7 @@ public class PlayerActivity extends Activity {
       qTitles = t == null ? new String[0] : t.split("\n");
       qIdx = getIntent().getIntExtra("idx", 0);
     }
-    skipMs = getSharedPreferences("glystv_prefs", MODE_PRIVATE).getInt("skip", 10000);
+    skipMs = getSharedPreferences("ultra4k_prefs", MODE_PRIVATE).getInt("skip", 10000);
   }
 
   private TextView mkBtn(String txt) {
@@ -2178,7 +2180,7 @@ public class PlayerActivity extends Activity {
   private static final String[] BUF_NAMES = {"Ultra (más rápido)", "Normal", "Estable"};
 
   private int bufferProfile() {
-    int b = getSharedPreferences("glystv_prefs", MODE_PRIVATE).getInt("buffer", 0);
+    int b = getSharedPreferences("ultra4k_prefs", MODE_PRIVATE).getInt("buffer", 0);
     return (b < 0 || b > 2) ? 0 : b;
   }
 
@@ -2188,7 +2190,7 @@ public class PlayerActivity extends Activity {
             "Rápido · menos retraso en TV en vivo",
             "Normal · uso general",
             "Estable · internet lenta o 4K"}, (d, w) -> {
-          getSharedPreferences("glystv_prefs", MODE_PRIVATE).edit().putInt("buffer", w).apply();
+          getSharedPreferences("ultra4k_prefs", MODE_PRIVATE).edit().putInt("buffer", w).apply();
           say("Buffer: " + BUF_NAMES[w] + " · se aplica en la próxima reproducción");
         }).show();
   }
@@ -2257,7 +2259,7 @@ public class PlayerActivity extends Activity {
     new SideMenu(this).setTitle("Salto de retroceso/avance")
         .setItems(new String[]{"10 segundos", "30 segundos", "60 segundos"}, (d, w) -> {
           skipMs = secs[w] * 1000;
-          getSharedPreferences("glystv_prefs", MODE_PRIVATE).edit().putInt("skip", skipMs).apply();
+          getSharedPreferences("ultra4k_prefs", MODE_PRIVATE).edit().putInt("skip", skipMs).apply();
         }).show();
   }
 
@@ -2345,7 +2347,7 @@ mkdir -p android/app/src/main/assets
 mkdir -p android/app/src/main/assets/fonts
 cp fonts/*.ttf android/app/src/main/assets/fonts/ 2>/dev/null || true
 cat > $PKG/AltPlayerActivity.java <<'ALTJAVA'
-package com.glystv.app;
+package com.ultra4k.app;
 
 import android.app.Activity;
 import android.graphics.Color;
@@ -2798,7 +2800,7 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
       mpvOpt("ao", "audiotrack,opensles");
       mpvOpt("user-agent", UA);
       mpvOpt("cache", "yes");
-      int profile = getSharedPreferences("glystv_prefs", MODE_PRIVATE).getInt("buffer", 0);
+      int profile = getSharedPreferences("ultra4k_prefs", MODE_PRIVATE).getInt("buffer", 0);
       int cacheSecs = profile == 0 ? 8 : (profile == 2 ? 20 : 12);
       String cacheBytes = profile == 0 ? "25165824" : (profile == 2 ? "33554432" : "25165824");
       mpvOpt("cache-secs", String.valueOf(cacheSecs));
@@ -3068,7 +3070,7 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
 ALTJAVA
 
 cat > $PKG/RemoteSetupPlugin.java <<'RSJAVA'
-package com.glystv.app;
+package com.ultra4k.app;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
