@@ -3245,13 +3245,18 @@ syncOverlayFav();
     if(t==='INPUT'||t==='TEXTAREA'||!(window.sess&&tab==='live'&&cur>=0))return;
     var pv=$('pv');if(!pv||!pv.classList.contains('pv-full'))return;
     if(document.querySelector('.v8-modal:not(.hide),.v4-modal:not(.hide)'))return;
+    var ae=document.activeElement,inL=ae&&ae.closest&&ae.closest('#lvList'),inB=ae&&ae.closest&&ae.closest('#lvBar,#lvGear');
+    if(inL)return;
+    if((k==='ArrowLeft'||k==='ArrowRight')&&inB)return;
     if(k==='ArrowUp'||k==='ArrowDown'){
       var n=cur+(k==='ArrowUp'?1:-1);
       e.preventDefault();e.stopPropagation();
       if(n>=0&&n<chans.length)play(n);
     }else if(k==='ArrowLeft'||k==='ArrowRight'){
       e.preventDefault();e.stopPropagation();
-      var b=$('playerOptionsBtn');if(b)b.click();
+      var lb=$('lvBar'),fb=lb&&lb.querySelector('button');
+      if(fb&&pv.classList.contains('lv-on')){pv.classList.add('ctl-on');fb.focus()}
+      else{var b=$('playerOptionsBtn');if(b)b.click()}
     }
   },true);
 })();
@@ -3865,6 +3870,115 @@ body{color:#ecf8d8}
     else if(e.key==='ArrowDown'){var r=$('rem'),g=$('go');var t=r||g;if(t){e.preventDefault();t.focus()}}
     else if(e.key==='Enter'&&!pwd.value){e.preventDefault();e.stopImmediatePropagation();openKb(pwd)}
   },true);
+})();
+</script>
+
+<style id="ultra4k-live-bar">
+/* Barra de TV en vivo (estilo COOTEG): programa Ahora/Siguiente, 5 botones, engranaje y lista de canales */
+#lvEpg,#lvBar,#lvGear,#lvList{display:none}
+#pv.pv-full.lv-on.ctl-on #lvEpg{display:flex}
+#pv.pv-full.lv-on.ctl-on #lvBar{display:flex}
+#pv.pv-full.lv-on.ctl-on #lvGear{display:flex}
+#pv.pv-full.lv-on #lvList.open{display:flex}
+#lvEpg{position:absolute;left:0;right:0;bottom:calc(86px + env(safe-area-inset-bottom,0px));z-index:26;align-items:center;gap:14px;padding:0 24px;color:#f7fbf2;pointer-events:none}
+#lvLogo{width:40px;height:40px;object-fit:contain;flex:0 0 auto}
+.lvTx{flex:1;min-width:0}
+.lvRow{display:flex;justify-content:space-between;gap:16px;font-size:15px;line-height:1.5;text-shadow:0 1px 3px #000}
+.lvRow span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lvRow span:last-child{flex:0 0 auto;opacity:.9}
+#lvProg{height:4px;margin:6px 0;background:rgba(255,255,255,.28);border-radius:2px;overflow:hidden}
+#lvProgI{display:block;height:100%;width:0;background:#8fd045}
+#lvBar{position:absolute;left:0;right:0;bottom:0;z-index:27;justify-content:space-around;gap:6px;padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px));background:linear-gradient(0deg,rgba(0,0,0,.85),rgba(0,0,0,0))}
+#lvBar button{flex:1 1 0;min-width:0;min-height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:transparent;border:0;border-radius:12px;color:#f7fbf2;font:inherit;font-size:15px;line-height:1.1;cursor:pointer}
+#lvBar button svg,#lvGear svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#lvBar button:focus-visible,#lvBar button:hover,#lvGear:focus-visible,#lvGear:hover,#lvList button:focus-visible{background:#548b25;outline:3px solid #b8e879;outline-offset:2px}
+#lvGear{position:absolute;top:calc(14px + env(safe-area-inset-top,0px));right:18px;z-index:27;width:50px;height:50px;align-items:center;justify-content:center;border:0;border-radius:50%;background:rgba(25,34,14,.82);color:#f7fbf2;cursor:pointer}
+#lvGear svg{width:35px;height:35px;padding:3px;box-sizing:border-box}
+#lvList{position:absolute;top:0;right:0;bottom:0;width:min(36%,420px);z-index:28;flex-direction:column;background:rgba(7,12,8,.94);color:#f7fbf2}
+#lvList h4{margin:0;padding:14px 16px;font-size:18px;border-bottom:1px solid rgba(160,210,105,.3);display:flex;gap:12px;align-items:center}
+#lvList h4 button{width:44px;height:44px;border-radius:50%;border:0;background:rgba(25,34,14,.9);color:inherit;font-size:20px}
+#lvItems{flex:1;overflow-y:auto}
+#lvItems button{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:6px 16px;background:transparent;border:0;border-bottom:1px solid rgba(255,255,255,.06);color:inherit;font:inherit;font-size:16px;text-align:left;cursor:pointer}
+#lvItems button.cur{background:rgba(84,139,37,.55)}
+#lvItems img{width:36px;height:36px;object-fit:contain;flex:0 0 auto}
+#lvItems span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:700px){#lvBar button{font-size:12px;min-height:56px}#lvBar button svg{width:26px;height:26px}#lvEpg{padding:0 12px}.lvRow{font-size:13px}#lvList{width:70%}}
+</style>
+<script id="ultra4k-live-bar-js">
+(function(){
+  var pv=$('pv');if(!pv)return;
+  var ic={prev:'<path d="M6 5v14M19 5l-9 7 9 7z"/>',list:'<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',asp:'<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/>',opt:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',next:'<path d="M18 5v14M5 5l9 7-9 7z"/>'};
+  function B(id,k,t){return '<button type="button" id="'+id+'"><svg viewBox="0 0 24 24" aria-hidden="true">'+ic[k]+'</svg><span>'+t+'</span></button>'}
+  var d=document.createElement('div');
+  d.innerHTML='<div id="lvEpg"><img id="lvLogo" alt=""><div class="lvTx"><div class="lvRow"><span id="lvNow">Ahora: Cargando…</span><span id="lvNowT"></span></div><div id="lvProg"><i id="lvProgI"></i></div><div class="lvRow"><span id="lvNext">Siguiente: Cargando…</span><span id="lvNextT"></span></div></div></div>'
+   +'<div id="lvBar">'+B('lvPrev','prev','Canal anterior')+B('lvLst','list','Lista de canales')+B('lvAsp','asp','Relación de aspecto')+B('lvOpt','opt','Audio y subtítulos')+B('lvNxt','next','Canal siguiente')+'</div>'
+   +'<button type="button" id="lvGear" aria-label="Ajustes"><svg viewBox="0 0 24 24" aria-hidden="true">'+ic.opt+'</svg></button>'
+   +'<div id="lvList"><h4><button type="button" id="lvClose" aria-label="Cerrar">←</button>Lista de canales</h4><div id="lvItems"></div></div>';
+  while(d.firstChild)pv.appendChild(d.firstChild);
+  var ep={},now=null,nxt=null,key=null;
+  function b64(x){try{return decodeURIComponent(escape(atob(x)))}catch(e){try{return atob(x)}catch(_){return x||''}}}
+  function tm(t){return new Date(t*1000).toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit'})}
+  function sid(c){var m=/\/live\/[^\/]+\/[^\/]+\/(\d+)/.exec(c.url||'');return m?m[1]:null}
+  function paint(){
+    var t=Date.now()/1000;
+    if(!now){$('lvNow').textContent='Ahora: Sin información de programación';$('lvNowT').textContent='';$('lvNext').textContent='';$('lvNextT').textContent='';$('lvProgI').style.width='0';return}
+    $('lvNow').textContent='Ahora: '+now.t;$('lvNowT').textContent=tm(now.a)+' - '+tm(now.b);
+    $('lvProgI').style.width=Math.max(0,Math.min(100,(t-now.a)/(now.b-now.a)*100))+'%';
+    $('lvNext').textContent=nxt?'Siguiente: '+nxt.t:'';$('lvNextT').textContent=nxt?tm(nxt.a)+' - '+tm(nxt.b):'';
+  }
+  function pick(list){
+    var t=Date.now()/1000;now=nxt=null;
+    for(var i=0;i<list.length;i++){var e=list[i];if(e.a<=t&&t<e.b){now=e;nxt=list[i+1]||null;break}}
+    if(!now)for(var j=0;j<list.length;j++)if(list[j].a>t){nxt=list[j];break}
+    paint();
+  }
+  function load(c){
+    var id=sid(c);key=id;now=nxt=null;
+    $('lvNow').textContent='Ahora: Cargando…';$('lvNext').textContent='Siguiente: Cargando…';$('lvNowT').textContent=$('lvNextT').textContent='';$('lvProgI').style.width='0';
+    $('lvLogo').style.display=c.logo?'':'none';$('lvLogo').src=c.logo||'';
+    if(!id||!window.sess){pick([]);return}
+    if(ep[id]&&Date.now()-ep[id].ts<120000){pick(ep[id].l);return}
+    fetchT(sess.s+'/player_api.php?username='+enc(sess.u)+'&password='+enc(sess.p)+'&action=get_short_epg&stream_id='+id+'&limit=4',{cache:'no-store'},12000)
+     .then(function(r){return r.json()}).then(function(j){
+       var l=((j&&j.epg_listings)||[]).map(function(e){
+         var a=+e.start_timestamp||Date.parse(String(e.start).replace(' ','T'))/1000,b=+e.stop_timestamp||Date.parse(String(e.end).replace(' ','T'))/1000;
+         return {t:b64(e.title)||'Sin título',a:a,b:b}}).filter(function(e){return e.a&&e.b}).sort(function(x,y){return x.a-y.a});
+       ep[id]={l:l,ts:Date.now()};if(key===id)pick(l);
+     }).catch(function(){if(key===id)pick([])});
+  }
+  function fill(){
+    var o=$('lvItems');o.innerHTML='';
+    chans.forEach(function(c,i){
+      var b=document.createElement('button');b.type='button';if(i===cur)b.className='cur';
+      var im=document.createElement('img');im.alt='';if(c.logo)im.src=c.logo;else im.style.visibility='hidden';
+      var sp=document.createElement('span');sp.textContent=c.name;
+      b.appendChild(im);b.appendChild(sp);b.onclick=function(){play(i)};o.appendChild(b);
+    });
+    var cb=o.querySelector('.cur');if(cb)cb.scrollIntoView({block:'center'});
+  }
+  function openList(){$('lvList').classList.add('open');fill();var cb=$('lvItems').querySelector('.cur')||$('lvItems').querySelector('button');if(cb)cb.focus()}
+  function closeList(){$('lvList').classList.remove('open');$('lvLst').focus()}
+  $('lvPrev').onclick=function(){if(cur>0)play(cur-1)};
+  $('lvNxt').onclick=function(){if(cur>=0&&cur<chans.length-1)play(cur+1)};
+  $('lvLst').onclick=openList;$('lvClose').onclick=closeList;
+  $('lvAsp').onclick=function(){var b=$('pvAspectBtn');if(b)b.click()};
+  function opts(){var b=$('playerOptionsBtn');if(b)b.click()}
+  $('lvOpt').onclick=opts;$('lvGear').onclick=opts;
+  window.addEventListener('keydown',function(e){
+    if((e.key==='Escape'||e.key==='GoBack')&&$('lvList').classList.contains('open')){e.preventDefault();e.stopPropagation();closeList()}
+  },true);
+  var last=null,hideT=0;
+  setInterval(function(){
+    var c=cur>=0?chans[cur]:null,live=!!(c&&isLive(c)&&pv.classList.contains('pv-full'));
+    pv.classList.toggle('lv-on',live);
+    if(!live){$('lvList').classList.remove('open');last=null;return}
+    if(c!==last){
+      var first=last===null;last=c;load(c);
+      if($('lvList').classList.contains('open'))fill();
+      if(!first){pv.classList.add('ctl-on');clearTimeout(hideT);hideT=setTimeout(function(){var a=document.activeElement;if(!(a&&a.closest&&a.closest('#lvBar,#lvList,#lvGear')))pv.classList.remove('ctl-on')},5000)}
+    }
+  },400);
+  setInterval(function(){if(now)paint()},15000);
 })();
 </script>
 </body></html>
