@@ -108,6 +108,21 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
   // Oculta hora, señal, batería y navegación del sistema en la app nativa.
   private void activarPantallaCompleta() {
+    final android.view.Window w = getWindow();
+    if (android.os.Build.VERSION.SDK_INT >= 28) {
+      android.view.WindowManager.LayoutParams lp = w.getAttributes();
+      lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+      w.setAttributes(lp);
+    }
+    if (android.os.Build.VERSION.SDK_INT >= 30) {
+      try {
+        android.view.WindowInsetsController c = w.getInsetsController();
+        if (c != null) {
+          c.hide(android.view.WindowInsets.Type.statusBars() | android.view.WindowInsets.Type.navigationBars());
+          c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        }
+      } catch (Throwable t) { /* se usan las banderas clasicas */ }
+    }
     final int flags =
         android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
@@ -115,7 +130,7 @@ public class MainActivity extends BridgeActivity {
         | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
         | android.view.View.SYSTEM_UI_FLAG_FULLSCREEN;
-    getWindow().getDecorView().setSystemUiVisibility(flags);
+    w.getDecorView().setSystemUiVisibility(flags);
   }
 
   @Override
@@ -125,6 +140,12 @@ public class MainActivity extends BridgeActivity {
     registerPlugin(ApkUpdaterPlugin.class);
     super.onCreate(savedInstanceState);
     activarPantallaCompleta();
+    final android.view.View decor = getWindow().getDecorView();
+    decor.setOnSystemUiVisibilityChangeListener(vis -> {
+      if ((vis & android.view.View.SYSTEM_UI_FLAG_FULLSCREEN) == 0) {
+        decor.postDelayed(() -> activarPantallaCompleta(), 1500);
+      }
+    });
   }
 
   @Override
