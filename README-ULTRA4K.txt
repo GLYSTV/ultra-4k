@@ -4,7 +4,7 @@ Aplicación Android / Android TV / Google TV con interfaz premium en negro, verd
 
 ## Archivos principales
 - `index.html`: renovación visual integral premium; mantiene la lógica, navegación, listas, favoritos, historial, perfiles, ajustes y controles existentes.
-- `capacitor.config.json`: nombre ULTRA4K y `appId` original `com.glystv.app` conservado para permitir actualizar la instalación existente.
+- `capacitor.config.json`: nombre ULTRA4K y `appId` com.ultra4k.app (antes com.glystv.app: al cambiarlo Android lo trata como una app nueva; hay que instalarla una vez y desinstalar la anterior).
 - `build-glystv-v3.sh`: genera el proyecto Android y conserva los motores de reproducción integrados.
 - `patch_tv.py`: registra la etiqueta y el launcher de Android TV / Google TV.
 - `glystv-res.zip`, `icon.png`, `banner.png`, `banner-hd.png`: recursos gráficos de la aplicación y launcher.
@@ -80,7 +80,7 @@ CAMBIOS DE PANTALLA COMPLETA Y MARCA PREMIUM
 - El reproductor ahora declara MIME HLS para URLs `.m3u8`, DASH para `.mpd` y MPEG-TS para `.ts` o rutas terminadas en `/ts`.
 - Los enlaces opacos como `/play/ID` no se fuerzan a un formato: Media3 conserva su detección automática para evitar clasificaciones incorrectas.
 - La mejora se aplica al reproductor principal y al reproductor nativo integrado. VLC/MPV conservan sus rutas de respaldo.
-- No se cambia `appId` (`com.glystv.app`), nombre visible, número de paquete ni configuración/secretos de firma.
+- No se cambia el nombre visible, número de paquete ni configuración/secretos de firma.
 - MPV sigue siendo opcional: el workflow/script informa si `libmpv.so` quedó dentro del APK.
 
 Nota de validación: el ZIP contiene el código fuente y el workflow de compilación. Para obtener un APK de actualización válido debe ejecutarse GitHub Actions con los cuatro secretos de firma originales de ULTRA4K.
