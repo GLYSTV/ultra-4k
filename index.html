@@ -1,4 +1,6 @@
-<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport"
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><script>/* Confirma el arranque de una interfaz descargada (ver tools/protect.mjs): si en 6 s no hubo errores de script, u4k_try se borra; si los hubo, en el siguiente arranque se descarta y se vuelve a la interfaz del APK. */
+window.__u4kErr=0;window.addEventListener('error',function(e){if(e&&e.message)window.__u4kErr++});
+setTimeout(function(){if(!window.__u4kErr){try{localStorage.removeItem('u4k_try')}catch(e){}}},6000);</script><meta name="viewport"
 content="width=device-width, initial-scale=1, viewport-fit=cover"><title>ULTRA4K</title><meta
 name="theme-color" content="#090e06"><meta name="mobile-web-app-capable"
 content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta
@@ -1304,17 +1306,11 @@ async function ejecutarLogin(isAuto) {
     try{if(window.u4kPrefetch)window.u4kPrefetch()}catch(e){}
 
   } catch(e) {
-    if(bgMode){
-      if(e && e.message==='Usuario o contraseña incorrectos.'){
-        try{localStorage.removeItem('tv_cred');localStorage.removeItem('tv_cache')}catch(err){}
-        location.reload();
-      }
-      return;
-    }
-    if(!isAuto && errEl) {
+    /* Una falla al actualizar en segundo plano o al entrar solo NUNCA borra las credenciales guardadas: un servidor que responda
+       "incorrecto" (o una falla de red) no debe sacarte de tu cuenta. Solo "Salir" o quitar la cuenta las borra. */
+    if(bgMode){ return; }
+    if(errEl) {
       errEl.textContent = (e instanceof TypeError)?'El servidor no responde. Revisa la dirección y tu conexión a internet.':(e instanceof SyntaxError)?'El servidor no devolvió datos válidos. Revisa la URL.':((e&&e.message)||'No se pudo conectar.');
-    } else if(isAuto && e && e.message==='Usuario o contraseña incorrectos.') {
-      try { localStorage.removeItem('tv_cred'); } catch(err){}
     }
   } finally {
     if(btn){
@@ -1746,8 +1742,13 @@ syncOverlayFav();
       $('rem').checked=true;
       
       var fin=function(){try{window.u4kIntroDone&&window.u4kIntroDone()}catch(e){}};
+      /* Si falla por red se reintenta 1 vez (con el intro todavía puesto); el login solo aparece después, con el motivo del error. */
+      var tries=0;
+      function entered(){return $('login').classList.contains('hide')}
+      function run(){return Promise.resolve(ejecutarLogin(true)).then(function(){
+        if(!entered()&&tries++<1&&!/incorrectos/i.test(($('err')&&$('err').textContent)||''))return new Promise(function(r){setTimeout(r,2000)}).then(run)})}
       if($('login') && !$('login').classList.contains('hide') && $('go') && !$('go').disabled){
-        Promise.resolve(ejecutarLogin(true)).then(fin,fin);
+        run().then(fin,fin);
       } else fin();
     }catch(e){}
   });
@@ -3604,6 +3605,7 @@ button:focus-visible .ln svg,.ghost:focus-visible .ln svg,.btn:focus-visible .ln
         if(!a||!/^https:\/\/github\.com\//.test(a.browser_download_url||''))return;
         var v=+/\d+/.exec(a.name)[0],cur=0;
         try{var c=JSON.parse(lsg('u4k_ui')||'null');cur=(c&&c.v)||0}catch(e){}
+        cur=Math.max(cur,+lsg('u4k_bad')||0);
         if(v<=Math.max(UIV,cur))return;
         return fetchT(a.browser_download_url,{cache:'no-store'},60000)
           .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})
