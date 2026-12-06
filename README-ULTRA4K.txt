@@ -5,7 +5,7 @@ Aplicación Android / Android TV / Google TV con interfaz premium en negro, verd
 ## Archivos principales
 - `index.html`: renovación visual integral premium; mantiene la lógica, navegación, listas, favoritos, historial, perfiles, ajustes y controles existentes.
 - `capacitor.config.json`: nombre ULTRA4K y `appId` com.ultra4k.app (antes com.glystv.app: al cambiarlo Android lo trata como una app nueva; hay que instalarla una vez y desinstalar la anterior).
-- `build-glystv-v3.sh`: genera el proyecto Android y conserva los motores de reproducción integrados.
+- `build-ultra4k.sh`: genera el proyecto Android y conserva los motores de reproducción integrados.
 - `patch_tv.py`: registra la etiqueta y el launcher de Android TV / Google TV.
 - `glystv-res.zip`, `icon.png`, `banner.png`, `banner-hd.png`: recursos gráficos de la aplicación y launcher.
 - `.github/workflows/build.yml`: compilación automática de APK mediante GitHub Actions.
@@ -40,7 +40,7 @@ Nota: esta entrega actualiza el diseño visual y documentación; no reemplaza se
 3. Ejecutar el workflow. Cada ejecución sube un número (apk-N); la app instalada avisa cuando exista uno mayor.
 4. La primera vez, quien tenga instalada una versión anterior (firmada con otra llave) debe desinstalarla una vez.
 5. En el equipo, Android pedirá activar "Instalar apps desconocidas" para ULTRA4K la primera vez que se actualice.
-Compilación local: BUILD_NUMBER=<n> KEYSTORE_FILE=... KEYSTORE_PASSWORD=... KEY_ALIAS=... KEY_PASSWORD=... bash build-glystv-v3.sh  (salida: dist/ULTRA4K.apk)
+Compilación local: BUILD_NUMBER=<n> KEYSTORE_FILE=... KEYSTORE_PASSWORD=... KEY_ALIAS=... KEY_PASSWORD=... bash build-ultra4k.sh  (salida: dist/ULTRA4K.apk)
 
 ## Novedades traídas de GLYSTV-PRO
 - Opciones del reproductor → "Buffer": Rápido / Normal / Estable. Se guarda y se aplica en la siguiente reproducción.
