@@ -66,7 +66,7 @@ jobs:
         run: |
           ok=0
           for i in 1 2 3; do
-            if bash build-glystv-v3.sh; then ok=1; break; fi
+            if bash build-ultra4k.sh; then ok=1; break; fi
             echo "::warning::Intento $i falló, reintentando en 90 s..."
             sleep 90
           done
