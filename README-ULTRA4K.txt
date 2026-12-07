@@ -84,3 +84,19 @@ CAMBIOS DE PANTALLA COMPLETA Y MARCA PREMIUM
 - MPV sigue siendo opcional: el workflow/script informa si `libmpv.so` quedó dentro del APK.
 
 Nota de validación: el ZIP contiene el código fuente y el workflow de compilación. Para obtener un APK de actualización válido debe ejecutarse GitHub Actions con los cuatro secretos de firma originales de ULTRA4K.
+
+
+## Novedades (v26 — audio igual que GLYSTV-PRO)
+- Problema: algunos canales salían sin voz. Causa: ULTRA4K usaba Media3 1.4.1 + FFmpeg 1.4.1, y si la compilación fallaba el script quitaba el decodificador FFmpeg en silencio.
+- Ahora: Media3 1.9.0 (todas las librerías alineadas), FFmpeg 1.9.0+1, libVLC 3.7.6, desugaring y SDK 36 obligatorios, igual que GLYSTV-PRO.
+- La compilación FALLA si el APK no trae FFmpeg, VLC y MPV (antes generaba un APK incompleto sin avisar).
+- ExoPlayer usa el mismo User-Agent que GLYSTV-PRO (VLC) en lugar de Chrome móvil.
+- Si un canal trae audio que ExoPlayer no puede decodificar (se vería mudo sin error), se abre VLC automáticamente.
+
+
+## Novedades (v27 — formato .m3u8 / .ts con memoria por servidor, traído de GLYSTV-PRO)
+- La app recuerda por servidor qué formato funciona mejor en TV en vivo (.m3u8 o .ts) y lo usa primero la próxima vez.
+- Se guarda solo cuando el reproductor web logra reproducir un canal, o cuando eliges a mano un formato en Opciones → "Formato de respaldo" (aparece "★ guardado" y un aviso).
+- En Android (ExoPlayer nativo) el formato guardado se usa en la vista previa, en pantalla completa y en la cola de canales ▲ ▼. Si falla, siguen los reintentos automáticos de siempre (otro agente, .m3u8, .ts, VLC, MPV).
+- Los favoritos, historial y progreso no cambian: el enlace guardado del canal sigue igual; solo cambia el enlace con el que se reproduce.
+- No se cambió la lógica de inicio de sesión, el nombre del paquete ni la firma.
