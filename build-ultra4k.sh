@@ -630,7 +630,7 @@ public class NativePlayerPlugin extends Plugin {
     player.addListener(new Player.Listener() {
       @Override
       public void onTracksChanged(Tracks tracks) {
-        if (!full || baseUrl.isEmpty()) return;
+        if (baseUrl.isEmpty()) return;
         boolean hasAudio = false, ok = false;
         for (Tracks.Group g : tracks.getGroups()) {
           if (g.getType() == C.TRACK_TYPE_AUDIO) {
@@ -638,7 +638,11 @@ public class NativePlayerPlugin extends Plugin {
             if (g.isSelected()) ok = true;
           }
         }
-        if (hasAudio && !ok) toVlc();
+        if (hasAudio && !ok) {
+          /* En vista previa solo se recuerda; al entrar a pantalla completa se abre VLC solo */
+          vlcUrls.add(baseUrl);
+          if (full) toVlc();
+        }
       }
 
       @Override
@@ -705,7 +709,13 @@ public class NativePlayerPlugin extends Plugin {
   private void setFull(boolean on) {
     full = on;
     if (!on) closeList();
-    if (on && holder != null && vlcUrls.contains(baseUrl)) holder.post(() -> toVlc());
+    if (on && holder != null && (vlcUrls.contains(baseUrl) || audioBroken())) holder.post(() -> toVlc());
+    if (on && holder != null) {
+      final int g0 = gen;
+      holder.postDelayed(() -> {
+        if (full && g0 == gen && player != null && !baseUrl.isEmpty() && audioBroken()) toVlc();
+      }, 2000);
+    }
     applyLayout();
     if (holder != null) holder.setFocusable(on);
     if (tTitle != null) {
@@ -1004,6 +1014,19 @@ public class NativePlayerPlugin extends Plugin {
     holder.postDelayed(() -> {
       if (my == gen && player != null && player.getPlaybackState() != Player.STATE_READY) nextTry();
     }, 15000);
+  }
+
+  /* true si el canal trae pista de audio pero ExoPlayer no la esta reproduciendo (canal mudo) */
+  private boolean audioBroken() {
+    if (player == null) return false;
+    boolean hasAudio = false, ok = false;
+    for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
+      if (g.getType() == C.TRACK_TYPE_AUDIO) {
+        hasAudio = true;
+        if (g.isSelected()) ok = true;
+      }
+    }
+    return hasAudio && !ok;
   }
 
   /* El audio del canal no lo decodifica ExoPlayer (p. ej. MP2/AAC-LATM): abrir VLC, que decodifica todo */
@@ -3383,7 +3406,17 @@ sed -i 's#<application#<application android:usesCleartextTraffic="true"#' $MAN
 sed -i 's#</application>#    <activity android:name=".PlayerActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />\n    </application>#' $MAN
 sed -i 's#</application>#    <activity android:name=".VlcPlayerActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />\n    </application>#' $MAN
 sed -i 's#</application>#    <activity android:name=".AltPlayerActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />\n    </application>#' $MAN
-sed -i '/^dependencies {/a\\    implementation "androidx.media3:media3-exoplayer:1.9.0"\\n    implementation "androidx.media3:media3-exoplayer-hls:1.9.0"\\n    implementation "androidx.media3:media3-exoplayer-dash:1.9.0"\\n    implementation "androidx.media3:media3-exoplayer-smoothstreaming:1.9.0"\\n    implementation "androidx.media3:media3-exoplayer-rtsp:1.9.0"\\n    implementation "androidx.media3:media3-ui:1.9.0"\\n    implementation "org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1"\\n    implementation "org.videolan.android:libvlc-all:3.7.6"' android/app/build.gradle
+cat > "$RUNNER_TEMP/deps.txt" <<'DEPS'
+    implementation "androidx.media3:media3-exoplayer:1.9.0"
+    implementation "androidx.media3:media3-exoplayer-hls:1.9.0"
+    implementation "androidx.media3:media3-exoplayer-dash:1.9.0"
+    implementation "androidx.media3:media3-exoplayer-smoothstreaming:1.9.0"
+    implementation "androidx.media3:media3-exoplayer-rtsp:1.9.0"
+    implementation "androidx.media3:media3-ui:1.9.0"
+    implementation "org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1"
+    implementation "org.videolan.android:libvlc-all:3.7.6"
+DEPS
+sed -i "/^dependencies {/r $RUNNER_TEMP/deps.txt" android/app/build.gradle
 sed -i '/defaultConfig {/a\        ndk { abiFilters "armeabi-v7a", "arm64-v8a" }' android/app/build.gradle
 
 # versionCode debe subir en cada compilación para que Android acepte la actualización
