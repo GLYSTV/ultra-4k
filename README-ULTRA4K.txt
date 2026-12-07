@@ -100,3 +100,10 @@ Nota de validación: el ZIP contiene el código fuente y el workflow de compilac
 - En Android (ExoPlayer nativo) el formato guardado se usa en la vista previa, en pantalla completa y en la cola de canales ▲ ▼. Si falla, siguen los reintentos automáticos de siempre (otro agente, .m3u8, .ts, VLC, MPV).
 - Los favoritos, historial y progreso no cambian: el enlace guardado del canal sigue igual; solo cambia el enlace con el que se reproduce.
 - No se cambió la lógica de inicio de sesión, el nombre del paquete ni la firma.
+
+
+## Novedades (v28 — canales sin audio al entrar)
+- Problema: en algunos canales el audio no salía la primera vez; había que salir y volver a entrar (entonces abría VLC y sí sonaba).
+- Causa: la revisión de audio solo se hacía en pantalla completa; si el problema se detectaba en la vista previa, se ignoraba.
+- Ahora: se detecta también en la vista previa y se recuerda; al pasar a pantalla completa se abre VLC solo (sin salir y volver). Además se revisa de nuevo al entrar y a los 2 segundos.
+- Cambio en build-ultra4k.sh (NativePlayerPlugin). Hay que compilar de nuevo la APK.

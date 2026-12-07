@@ -630,7 +630,7 @@ public class NativePlayerPlugin extends Plugin {
     player.addListener(new Player.Listener() {
       @Override
       public void onTracksChanged(Tracks tracks) {
-        if (!full || baseUrl.isEmpty()) return;
+        if (baseUrl.isEmpty()) return;
         boolean hasAudio = false, ok = false;
         for (Tracks.Group g : tracks.getGroups()) {
           if (g.getType() == C.TRACK_TYPE_AUDIO) {
@@ -638,7 +638,11 @@ public class NativePlayerPlugin extends Plugin {
             if (g.isSelected()) ok = true;
           }
         }
-        if (hasAudio && !ok) toVlc();
+        if (hasAudio && !ok) {
+          /* En vista previa solo se recuerda; al entrar a pantalla completa se abre VLC solo */
+          vlcUrls.add(baseUrl);
+          if (full) toVlc();
+        }
       }
 
       @Override
@@ -705,7 +709,13 @@ public class NativePlayerPlugin extends Plugin {
   private void setFull(boolean on) {
     full = on;
     if (!on) closeList();
-    if (on && holder != null && vlcUrls.contains(baseUrl)) holder.post(() -> toVlc());
+    if (on && holder != null && (vlcUrls.contains(baseUrl) || audioBroken())) holder.post(() -> toVlc());
+    if (on && holder != null) {
+      final int g0 = gen;
+      holder.postDelayed(() -> {
+        if (full && g0 == gen && player != null && !baseUrl.isEmpty() && audioBroken()) toVlc();
+      }, 2000);
+    }
     applyLayout();
     if (holder != null) holder.setFocusable(on);
     if (tTitle != null) {
@@ -1004,6 +1014,19 @@ public class NativePlayerPlugin extends Plugin {
     holder.postDelayed(() -> {
       if (my == gen && player != null && player.getPlaybackState() != Player.STATE_READY) nextTry();
     }, 15000);
+  }
+
+  /* true si el canal trae pista de audio pero ExoPlayer no la esta reproduciendo (canal mudo) */
+  private boolean audioBroken() {
+    if (player == null) return false;
+    boolean hasAudio = false, ok = false;
+    for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
+      if (g.getType() == C.TRACK_TYPE_AUDIO) {
+        hasAudio = true;
+        if (g.isSelected()) ok = true;
+      }
+    }
+    return hasAudio && !ok;
   }
 
   /* El audio del canal no lo decodifica ExoPlayer (p. ej. MP2/AAC-LATM): abrir VLC, que decodifica todo */
@@ -1740,7 +1763,7 @@ public class PlayerActivity extends Activity {
       addExtraButtons(pv, root);
     });
 
-    androidx.media3.datasource.DataSource.Factory http = NetKit.factory("Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36", 8000, 20000);
+    androidx.media3.datasource.DataSource.Factory http = NetKit.factory("VLC/3.0.18 LibVLC/3.0.18", 8000, 20000);
 
     DefaultRenderersFactory rf =
         new DefaultRenderersFactory(this)
@@ -1818,7 +1841,18 @@ public class PlayerActivity extends Activity {
           }
         }
 
-        /* sin texto técnico de audio en pantalla */
+        /* Canal sin voz: hay pista de audio pero ningún decodificador de ExoPlayer/FFmpeg la soporta.
+           ExoPlayer no lanza error (reproduce el vídeo mudo), así que se pasa a VLC, que sí la decodifica. */
+        try {
+          String eng = getIntent().getStringExtra("engine");
+          boolean auto = eng == null || "auto".equals(eng);
+          if (auto && !silentSwitched && tracks.containsType(C.TRACK_TYPE_AUDIO)
+              && !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO)) {
+            silentSwitched = true;
+            status.setText("Audio no compatible. Probando otro reproductor…");
+            launchVlc();
+          }
+        } catch (Throwable ignored) { /* opcional */ }
       }
     });
 
@@ -1988,6 +2022,8 @@ public class PlayerActivity extends Activity {
   }
 
   /* Si ExoPlayer no puede, se abre el mismo contenido con VLC */
+  private boolean silentSwitched = false;
+
   private void launchVlc() {
     android.content.Intent i = new android.content.Intent(this, VlcPlayerActivity.class);
     i.putExtras(getIntent());
@@ -3370,7 +3406,7 @@ sed -i 's#<application#<application android:usesCleartextTraffic="true"#' $MAN
 sed -i 's#</application>#    <activity android:name=".PlayerActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />\n    </application>#' $MAN
 sed -i 's#</application>#    <activity android:name=".VlcPlayerActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />\n    </application>#' $MAN
 sed -i 's#</application>#    <activity android:name=".AltPlayerActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />\n    </application>#' $MAN
-sed -i '/^dependencies {/a\    implementation "androidx.media3:media3-exoplayer:1.4.1"\n    implementation "androidx.media3:media3-exoplayer-hls:1.4.1"\n    implementation "androidx.media3:media3-ui:1.4.1"\n    implementation "org.jellyfin.media3:media3-ffmpeg-decoder:1.4.1+1"\n    implementation "org.videolan.android:libvlc-all:3.6.0"' android/app/build.gradle
+sed -i '/^dependencies {/a\\    implementation "androidx.media3:media3-exoplayer:1.9.0"\\n    implementation "androidx.media3:media3-exoplayer-hls:1.9.0"\\n    implementation "androidx.media3:media3-exoplayer-dash:1.9.0"\\n    implementation "androidx.media3:media3-exoplayer-smoothstreaming:1.9.0"\\n    implementation "androidx.media3:media3-exoplayer-rtsp:1.9.0"\\n    implementation "androidx.media3:media3-ui:1.9.0"\\n    implementation "org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1"\\n    implementation "org.videolan.android:libvlc-all:3.7.6"' android/app/build.gradle
 sed -i '/defaultConfig {/a\        ndk { abiFilters "armeabi-v7a", "arm64-v8a" }' android/app/build.gradle
 
 # versionCode debe subir en cada compilación para que Android acepte la actualización
@@ -3386,7 +3422,33 @@ cp android/gradle/wrapper/gradle-wrapper.properties .mpvbak/wrapper.properties
 [ -f android/variables.gradle ] && cp android/variables.gradle .mpvbak/variables.gradle || true
 [ -f android/gradle.properties ] && cp android/gradle.properties .mpvbak/gradle.properties || true
 MPV_ON=1
-sed -i '/^dependencies {/a\    implementation "dev.jdtech.mpv:libmpv:1.0.0"\n    implementation "androidx.media3:media3-datasource-okhttp:1.4.1"\n    implementation "com.squareup.okhttp3:okhttp:4.12.0"\n    implementation "com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0"' android/app/build.gradle
+sed -i '/^dependencies {/a\    implementation "dev.jdtech.mpv:libmpv:1.0.0"\n    implementation "androidx.media3:media3-datasource-okhttp:1.9.0"\n    implementation "com.squareup.okhttp3:okhttp:4.12.0"\n    implementation "com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0"' android/app/build.gradle
+python3 - android/app/build.gradle <<'DESUGAR'
+import sys,re
+p=sys.argv[1]
+s=open(p,encoding='utf-8').read()
+if 'coreLibraryDesugaringEnabled' not in s:
+    if re.search(r'compileOptions\s*\{',s):
+        s=re.sub(r'(compileOptions\s*\{)',r'\1\n        coreLibraryDesugaringEnabled true',s,1)
+    else:
+        s=re.sub(r'(\nandroid\s*\{)',r'\1\n    compileOptions {\n        coreLibraryDesugaringEnabled true\n    }',s,1)
+if 'desugar_jdk_libs' not in s:
+    s=re.sub(r'(\ndependencies\s*\{)',r'\1\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.0.4"',s,1)
+if 'media3-align' not in s:
+    s+="""
+
+// media3-align: todas las librerías media3 deben usar EXACTAMENTE la misma versión
+configurations.all {
+    resolutionStrategy.eachDependency { details ->
+        if (details.requested.group == 'androidx.media3') {
+            details.useVersion '1.9.0'
+        }
+    }
+}
+"""
+open(p,'w',encoding='utf-8').write(s)
+print('desugaring + media3-align OK')
+DESUGAR
 cat >> android/app/build.gradle <<'MPVGRADLE'
 
 // ultra-mpv: VLC y MPV traen librerías nativas repetidas
@@ -3436,25 +3498,9 @@ chmod +x gradlew
 TASK=assembleDebug
 if [ -n "${KEYSTORE_FILE:-}" ] && [ -f "${KEYSTORE_FILE:-}" ]; then TASK=assembleRelease; fi
 build_apk() {
-  ./gradlew $TASK --no-daemon || {
-    sed -i '/media3-ffmpeg-decoder/d' app/build.gradle
-    ./gradlew $TASK --no-daemon
-  }
+  ./gradlew $TASK --no-daemon || { echo "ERROR: la compilación falló. No se genera APK sin FFmpeg/VLC/MPV."; exit 1; }
 }
-if ! build_apk; then
-  if [ "${MPV_ON:-0}" = 1 ]; then
-    echo "AVISO: la compilación con MPV falló. Se reintenta SIN MPV (ExoPlayer + VLC)."
-    cp ../.mpvbak/root.build.gradle build.gradle
-    cp ../.mpvbak/app.build.gradle app/build.gradle
-    cp ../.mpvbak/wrapper.properties gradle/wrapper/gradle-wrapper.properties
-    [ -f ../.mpvbak/variables.gradle ] && cp ../.mpvbak/variables.gradle variables.gradle || true
-    [ -f ../.mpvbak/gradle.properties ] && cp ../.mpvbak/gradle.properties gradle.properties || true
-    MPV_ON=0
-    build_apk
-  else
-    exit 1
-  fi
-fi
+build_apk
 cd ..
 
 # Salida final: dist/ULTRA4K.apk
@@ -3473,9 +3519,11 @@ else
   echo "       las actualizaciones automáticas solo funcionan entre APK firmados con la MISMA llave."
 fi
 
-# ¿Quedó MPV dentro de la APK?
-if unzip -l dist/ULTRA4K.apk | grep -q "libmpv.so"; then
-  echo "VERIFICADO: la APK incluye MPV (ExoPlayer + VLC + MPV)."
-else
-  echo "AVISO: esta APK NO incluye MPV (solo ExoPlayer + VLC)."
-fi
+# Verificación: el APK DEBE llevar FFmpeg (audio AC3/EAC3/MP2/DTS...), VLC y MPV
+unzip -l dist/ULTRA4K.apk > /tmp/apk_lista.txt
+MISSING=0
+grep -q -E "libvlc\.so" /tmp/apk_lista.txt || { echo "ERROR: VLC (libvlc.so) NO está en la APK"; MISSING=1; }
+grep -q -E "libmpv\.so" /tmp/apk_lista.txt || { echo "ERROR: MPV (libmpv.so) NO está en la APK"; MISSING=1; }
+grep -q -E "libffmpegJNI\.so|libffmpeg" /tmp/apk_lista.txt || { echo "ERROR: decodificador FFmpeg de ExoPlayer NO está en la APK"; MISSING=1; }
+[ "$MISSING" = 0 ] || exit 1
+echo "VERIFICADO: ExoPlayer + FFmpeg + VLC + MPV incluidos en la APK ($(du -h dist/ULTRA4K.apk | cut -f1))"
