@@ -140,12 +140,66 @@ public class MainActivity extends BridgeActivity {
     registerPlugin(ApkUpdaterPlugin.class);
     super.onCreate(savedInstanceState);
     activarPantallaCompleta();
+    instalarDiagnostico();
     final android.view.View decor = getWindow().getDecorView();
     decor.setOnSystemUiVisibilityChangeListener(vis -> {
       if ((vis & android.view.View.SYSTEM_UI_FLAG_FULLSCREEN) == 0) {
         decor.postDelayed(() -> activarPantallaCompleta(), 1500);
       }
     });
+  }
+
+  /* Diagnóstico de cierres: si la app se cae guarda el error de Java y, en Android 11+, el motivo con que el
+     sistema la cerró la última vez. Al abrir de nuevo se muestra en pantalla para saber qué pasó. */
+  private void instalarDiagnostico() {
+    final android.content.SharedPreferences sp = getSharedPreferences("ultra4k_prefs", MODE_PRIVATE);
+    final Thread.UncaughtExceptionHandler old = Thread.getDefaultUncaughtExceptionHandler();
+    Thread.setDefaultUncaughtExceptionHandler((th, e) -> {
+      try {
+        java.io.StringWriter sw = new java.io.StringWriter();
+        e.printStackTrace(new java.io.PrintWriter(sw));
+        String st = sw.toString();
+        if (st.length() > 1200) st = st.substring(0, 1200);
+        sp.edit().putString("last_crash", "Hilo " + th.getName() + "\n" + st).commit();
+      } catch (Throwable ex) { /* ignorar */ }
+      if (old != null) old.uncaughtException(th, e);
+    });
+    String msg = "";
+    String crash = sp.getString("last_crash", "");
+    if (!crash.isEmpty()) {
+      msg += "Error de la app:\n" + crash + "\n";
+      sp.edit().remove("last_crash").apply();
+    }
+    if (android.os.Build.VERSION.SDK_INT >= 30) {
+      try {
+        android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        java.util.List<android.app.ApplicationExitInfo> l = am.getHistoricalProcessExitReasons(getPackageName(), 0, 1);
+        if (l != null && !l.isEmpty()) {
+          android.app.ApplicationExitInfo x = l.get(0);
+          int r = x.getReason();
+          if (x.getTimestamp() != sp.getLong("last_exit_ts", 0)) {
+            String nombre = r == 2 ? "SIGNALED (cierre forzado)" : r == 3 ? "LOW_MEMORY (poca memoria)"
+                : r == 4 ? "CRASH" : r == 5 ? "CRASH_NATIVE" : r == 6 ? "ANR (se congeló)"
+                : r == 9 ? "EXCESSIVE_RESOURCE_USAGE" : null;
+            if (nombre != null) msg += "El sistema cerró la app la última vez: " + nombre
+                + (x.getDescription() == null ? "" : "\n" + x.getDescription()) + "\n";
+            sp.edit().putLong("last_exit_ts", x.getTimestamp()).apply();
+          }
+        }
+      } catch (Throwable ex) { /* ignorar */ }
+    }
+    if (!msg.isEmpty()) {
+      final String m = msg;
+      getWindow().getDecorView().postDelayed(() -> {
+        try {
+          new android.app.AlertDialog.Builder(this)
+              .setTitle("Aviso: cierre anterior")
+              .setMessage(m)
+              .setPositiveButton("OK", null)
+              .show();
+        } catch (Throwable ex) { /* ignorar */ }
+      }, 2500);
+    }
   }
 
   @Override
@@ -500,8 +554,8 @@ public class NativePlayerPlugin extends Plugin {
     String url = call.getString("url");
     if (url == null) { call.reject("Falta la url"); return; }
     String engine = call.getString("engine", "auto");
-    Class<?> target = ("vlc".equals(engine) || "ijk".equals(engine)) ? VlcPlayerActivity.class
-        : ("mpv".equals(engine) ? AltPlayerActivity.class : PlayerActivity.class);
+    Class<?> target = "vlc".equals(engine) ? VlcPlayerActivity.class
+        : (("mpv".equals(engine) || "ijk".equals(engine)) ? AltPlayerActivity.class : PlayerActivity.class);
     Intent i = new Intent(getContext(), target);
     i.putExtra("engine", engine);
     i.putExtra("url", url);
@@ -599,6 +653,18 @@ public class NativePlayerPlugin extends Plugin {
     if (player != null) player.pause();
   }
 
+  /* Con otra pantalla de reproducción al frente (VLC, IJK, MPV…) la actividad principal queda oculta: se libera el
+     búfer y el decodificador del reproductor integrado para no tener dos reproductores ocupando memoria. Al volver,
+     la vista previa se reinicia sola (curUrl vacío) en cuanto la página la pida. */
+  @Override
+  protected void handleOnStop() {
+    try {
+      if (player != null) { player.stop(); player.clearMediaItems(); }
+      curUrl = "";
+      gen++;
+    } catch (Throwable t) { /* ignorar */ }
+  }
+
   @Override
   protected void handleOnDestroy() {
     if (player != null) {
@@ -613,6 +679,7 @@ public class NativePlayerPlugin extends Plugin {
     androidx.media3.datasource.DataSource.Factory http = NetKit.factory("VLC/3.0.18 LibVLC/3.0.18", 8000, 15000);
     httpF = (androidx.media3.datasource.okhttp.OkHttpDataSource.Factory) http;
     DefaultRenderersFactory rf = new DefaultRenderersFactory(getActivity())
+        .setEnableDecoderFallback(true)
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER);
     int profile = getActivity().getSharedPreferences("ultra4k_prefs", android.content.Context.MODE_PRIVATE).getInt("buffer", 0);
     int[] previewBuffer = profile == 0 ? new int[]{1500, 12000, 250, 1000} :
@@ -1214,7 +1281,6 @@ public class NativePlayerPlugin extends Plugin {
 }
 JAVA
 
-
 cat > $PKG/VlcPlayerActivity.java <<'JAVA'
 package com.ultra4k.app;
 
@@ -1259,7 +1325,6 @@ public class VlcPlayerActivity extends Activity {
   private int skipMs = 10000;
   private boolean barOn = false, retried = false, resumed = false, userSeek = false;
   private long length = 0;
-  private int liveRetries = 0;
   private int aspect = 0, rateIdx = 1;
 
   private static final MediaPlayer.ScaleType[] SC = {
@@ -1418,7 +1483,6 @@ public class VlcPlayerActivity extends Activity {
     switch (e.type) {
       case MediaPlayer.Event.Playing:
         status.setText("");
-        liveRetries = 0;
         if (!resumed) {
           resumed = true;
           long saved = getSharedPreferences(PREFS, MODE_PRIVATE).getLong(key(), 0);
@@ -1440,13 +1504,7 @@ public class VlcPlayerActivity extends Activity {
         break;
       case MediaPlayer.Event.EndReached:
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(key()).apply();
-        if (qIdx + 1 < qUrls.length) { playNext(); }
-        else if (length <= 0 && liveRetries < 200) {
-          /* Canal en vivo: el servidor cortó la conexión (límite de tiempo). Reconectar en vez de salir. */
-          liveRetries++;
-          status.setText("Reconectando…");
-          h.postDelayed(() -> { try { start(); } catch (Throwable t) { finish(); } }, 1500);
-        } else finish();
+        if (qIdx + 1 < qUrls.length) playNext(); else finish();
         break;
       default: break;
     }
@@ -1811,18 +1869,12 @@ public class PlayerActivity extends Activity {
 
       @Override
       public void onPlayerError(PlaybackException e) {
-        if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && liveReconnects < 20) {
-          liveReconnects++;
-          player.seekToDefaultPosition();
-          player.prepare();
-          return;
-        }
         String selectedEngine = getIntent().getStringExtra("engine");
         // En modo Automático, VLC recibe exactamente la misma URL HLS/TS/MP4.
         // Si el usuario fijó ExoPlayer, respetamos su selección y mostramos el error.
         if (selectedEngine == null || "auto".equals(selectedEngine)) {
           status.setText("Probando otro reproductor…");
-          launchVlc();
+          launchIjk();
         } else {
           status.setText("ExoPlayer no pudo cargar este contenido.");
         }
@@ -1831,12 +1883,6 @@ public class PlayerActivity extends Activity {
       @Override
       public void onPlaybackStateChanged(int st) {
         if (st == Player.STATE_ENDED && qIdx + 1 < qUrls.length) playNext();
-        else if (st == Player.STATE_ENDED && player.isCurrentMediaItemLive() && liveReconnects < 20) {
-          liveReconnects++;
-          player.seekToDefaultPosition();
-          player.prepare();
-          player.play();
-        } else if (st == Player.STATE_READY) liveReconnects = 0;
       }
 
       @Override
@@ -1871,7 +1917,7 @@ public class PlayerActivity extends Activity {
               && !tracks.isTypeSupported(C.TRACK_TYPE_AUDIO)) {
             silentSwitched = true;
             status.setText("Audio no compatible. Probando otro reproductor…");
-            launchVlc();
+            launchIjk();
           }
         } catch (Throwable ignored) { /* opcional */ }
       }
@@ -2042,10 +2088,33 @@ public class PlayerActivity extends Activity {
     }
   }
 
+  /* Si ExoPlayer no puede (o desde Opciones), se abre el mismo contenido con IJK (FFmpeg completo).
+     Si IJK tampoco puede, AltPlayerActivity continúa con VLC y después MPV. */
+  private void launchIjk() {
+    try {
+      android.content.Intent i = new android.content.Intent(this, AltPlayerActivity.class);
+      i.putExtras(getIntent());
+      i.putExtra("engine", "ijk");
+      i.putExtra("fromExo", true);
+      if (qUrls.length > 0 && qIdx < qUrls.length) {
+        i.putExtra("url", qUrls[qIdx]);
+        i.putExtra("idx", qIdx);
+      } else {
+        i.putExtra("url", getIntent().getStringExtra("url"));
+      }
+      long pos = 0;
+      try { if (player != null && !player.isCurrentMediaItemLive() && player.getDuration() > 0) pos = player.getCurrentPosition(); } catch (Throwable t) { pos = 0; }
+      i.putExtra("pos", pos);
+      try { if (player != null) player.stop(); } catch (Throwable t2) { /* ignorar */ }
+      startActivity(i);
+      finish();
+    } catch (Throwable t) {
+      launchVlc();
+    }
+  }
+
   /* Si ExoPlayer no puede, se abre el mismo contenido con VLC */
   private boolean silentSwitched = false;
-  private int liveReconnects = 0;
-
 
   private void launchVlc() {
     android.content.Intent i = new android.content.Intent(this, VlcPlayerActivity.class);
@@ -2238,6 +2307,7 @@ public class PlayerActivity extends Activity {
     it.add("Temporizador para dormir");
     it.add("Salto: " + (skipMs / 1000) + " s");
     it.add("Buffer: " + BUF_NAMES[bufferProfile()]);
+    it.add("Reproducir con IJK");
     it.add("Reproducir con VLC");
     it.add("Reproducir con MPV");
     if (url != null && url.contains("/live/")) it.add("Formato de respaldo");
@@ -2250,8 +2320,9 @@ public class PlayerActivity extends Activity {
           else if (w == 3) pickSleep();
           else if (w == 4) pickSkip();
           else if (w == 5) pickBuffer();
-          else if (w == 6) launchVlc();
-          else if (w == 7) launchMpv();
+          else if (w == 6) launchIjk();
+          else if (w == 7) launchVlc();
+          else if (w == 8) launchMpv();
           else pickFormat();
         }).show();
   }
@@ -2481,6 +2552,11 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
   private int attemptIdx = -1;
   private String engine = "";
   private String curUrl = "";
+  private String initialEngine = "";
+  private boolean handedOff = false;
+  /* cola de episodios/canales (solo para pasar al siguiente con IJK al terminar) */
+  private String[] qUrls = new String[0], qTitles = new String[0];
+  private int qIdx = 0;
 
   private boolean engineStarted = false, started = false, destroyed = false, finalFail = false;
   private boolean isLive = false;
@@ -2490,6 +2566,11 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
 
   /* VLC */
   private Object libVlc, vlcMp, vlcVout;
+  /* IJK (ijkplayer + FFmpeg completo, decodifica video por software) */
+  private Object ijkMp;
+  private volatile boolean ijkPrepared = false, ijkErr = false, ijkDone = false;
+  private boolean ijkStartCalled = false;
+  private int ijkVw = 0, ijkVh = 0;
   /* MPV */
   private boolean mpvUp = false;
   private Class<?> mpvCls;
@@ -2589,6 +2670,8 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
   }
 
   private boolean isVlc() { return "vlc".equals(engine); }
+  private boolean isIjk() { return "ijk".equals(engine); }
+  private String engLabel() { return isVlc() ? "VLC" : isIjk() ? "IJK" : "MPV"; }
 
   /* ===================== Ciclo de vida ===================== */
   @Override
@@ -2608,11 +2691,27 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
     startPos = getIntent().getLongExtra("pos", 0);
     String first = getIntent().getStringExtra("engine");
 
-    /* Orden de intentos: VLC con hasta 2 enlaces y después MPV con el enlace original */
-    if (!"mpv".equals(first)) {
-      for (int i = 0; i < urls.length && i < 2; i++) attempts.add(new String[]{"vlc", urls[i]});
+    initialEngine = first == null ? "" : first;
+    try {
+      String qu = getIntent().getStringExtra("urls");
+      String qt = getIntent().getStringExtra("titles");
+      if (qu != null && !qu.isEmpty()) {
+        qUrls = qu.split("\n");
+        qTitles = qt == null ? new String[0] : qt.split("\n");
+        qIdx = getIntent().getIntExtra("idx", 0);
+      }
+    } catch (Throwable t) { /* sin cola */ }
+
+    /* Orden de intentos: si vino IJK solo se prueba IJK (si falla, showFinalError pasa a VLC y luego MPV);
+       si no, VLC con hasta 2 enlaces y después MPV con el enlace original */
+    if ("ijk".equals(first)) {
+      attempts.add(new String[]{"ijk", urls[0]});
+    } else {
+      if (!"mpv".equals(first)) {
+        for (int i = 0; i < urls.length && i < 2; i++) attempts.add(new String[]{"vlc", urls[i]});
+      }
+      attempts.add(new String[]{"mpv", urls[0]});
     }
-    attempts.add(new String[]{"mpv", urls[0]});
 
     buildUi();
     h.postDelayed(tick, 500);
@@ -2708,9 +2807,9 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
     engineStarted = false;
     isLive = !(curUrl.contains("/movie/") || curUrl.contains("/series/"));
     t0 = SystemClock.elapsedRealtime();
-    tEngine.setText(isVlc() ? "VLC" : "MPV");
+    tEngine.setText(engLabel());
     tStatus.setVisibility(View.VISIBLE);
-    tStatus.setText("Probando con " + (isVlc() ? "VLC" : "MPV") + "…");
+    tStatus.setText("Probando con " + engLabel() + "…");
     ovl.setVisibility(View.VISIBLE);
     bar.setProgress(0);
     tTime.setText("");
@@ -2725,11 +2824,30 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
 
   private void failAttempt(String why) {
     if (destroyed) return;
-    errLog.append(isVlc() ? "VLC: " : "MPV: ").append(why).append("\n");
+    errLog.append(engLabel()).append(": ").append(why).append("\n");
     nextAttempt();
   }
 
+  /* IJK no pudo: se continúa con VLC (con su cola de episodios y reanudación) y, si falla, con MPV */
+  private boolean handoffToVlc() {
+    if (!"ijk".equals(initialEngine) || handedOff) return false;
+    handedOff = true;
+    try {
+      android.content.Intent i = new android.content.Intent(this, VlcPlayerActivity.class);
+      i.putExtras(getIntent());
+      i.putExtra("engine", "vlc");
+      i.putExtra("fromExo", true);
+      i.putExtra("url", urls[0]);
+      startActivity(i);
+      finish();
+      return true;
+    } catch (Throwable t) {
+      return false;
+    }
+  }
+
   private void showFinalError() {
+    if (handoffToVlc()) return;
     finalFail = true;
     started = false;
     releaseEngines();
@@ -2737,7 +2855,7 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
     sv = null;
     ovl.setVisibility(View.VISIBLE);
     tTime.setText("");
-    tEngine.setText("ExoPlayer · VLC · MPV");
+    tEngine.setText("ExoPlayer · IJK · VLC · MPV");
     tStatus.setVisibility(View.VISIBLE);
     String d = errLog.toString().trim();
     if (d.length() > 220) d = d.substring(0, 220);
@@ -2750,7 +2868,7 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
     if (destroyed || finalFail || engineStarted) return;
     engineStarted = true;
     try {
-      if (isVlc()) startVlc(); else startMpv();
+      if (isVlc()) startVlc(); else if (isIjk()) startIjk(); else startMpv();
     } catch (Throwable t) {
       String m = t.getClass().getSimpleName() + (t.getMessage() == null ? "" : ": " + t.getMessage());
       if (m.length() > 90) m = m.substring(0, 90);
@@ -2952,6 +3070,188 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
     }).start();
   }
 
+  /* ===================== IJK (ijkplayer + FFmpeg completo) ===================== */
+  private static final String IJK = "tv.danmaku.ijk.media.player.";
+
+  private Object ijkListener(String iface) throws Exception {
+    Class<?> ic = Class.forName(IJK + "IMediaPlayer$" + iface);
+    return java.lang.reflect.Proxy.newProxyInstance(ic.getClassLoader(), new Class<?>[]{ic},
+        new java.lang.reflect.InvocationHandler() {
+          @Override
+          public Object invoke(Object proxy, Method m, Object[] args) {
+            String n = m.getName();
+            if (n.equals("onPrepared")) { ijkPrepared = true; return null; }
+            if (n.equals("onCompletion")) { ijkDone = true; return null; }
+            if (n.equals("onError")) { ijkErr = true; return Boolean.TRUE; }
+            if (n.equals("onInfo")) return Boolean.FALSE;
+            if (n.equals("hashCode")) return Integer.valueOf(System.identityHashCode(proxy));
+            if (n.equals("equals")) return Boolean.valueOf(args != null && args.length > 0 && proxy == args[0]);
+            if (n.equals("toString")) return "IjkListener";
+            return null;
+          }
+        });
+  }
+
+  private void ijkOpt(int cat, String name, long v) {
+    try { call(ijkMp, "setOption", Integer.valueOf(cat), name, Long.valueOf(v)); } catch (Throwable t) { /* opcional */ }
+  }
+
+  private void ijkOptS(int cat, String name, String v) {
+    try { call(ijkMp, "setOption", Integer.valueOf(cat), name, v); } catch (Throwable t) { /* opcional */ }
+  }
+
+  /* Búfer de IJK según Opciones → Buffer (0 Ultra, 1 Normal, 2 Estable) y según sea TV en vivo o película/serie.
+     En películas y series la cola llega a 16/32/64 MB; en vivo se mantiene corta para no atrasar el canal.
+     Las marcas "high-water" definen cuánto junta antes de arrancar y después de un corte. */
+  private void ijkBufferOptions() {
+    int p = getSharedPreferences("ultra4k_prefs", MODE_PRIVATE).getInt("buffer", 0);
+    if (p < 0 || p > 2) p = 0;
+    final long MB = 1024L * 1024L;
+    long maxBytes; int minFrames, hwFirst, hwNext, hwLast;
+    if (isLive) {
+      long[] mb = {8, 12, 24};
+      int[] mf = {100, 250, 600}, f = {100, 200, 500}, n = {500, 1000, 2000}, l = {2000, 3000, 6000};
+      maxBytes = mb[p] * MB; minFrames = mf[p]; hwFirst = f[p]; hwNext = n[p]; hwLast = l[p];
+    } else {
+      long[] mb = {16, 32, 64};
+      int[] f = {100, 300, 800}, n = {1000, 2000, 3000}, l = {3000, 6000, 10000};
+      maxBytes = mb[p] * MB; minFrames = 50000; hwFirst = f[p]; hwNext = n[p]; hwLast = l[p];
+    }
+    ijkOpt(4, "infbuf", 0);
+    ijkOpt(4, "min-frames", minFrames);
+    ijkOpt(4, "max-buffer-size", maxBytes);
+    ijkOpt(4, "first-high-water-mark-ms", hwFirst);
+    ijkOpt(4, "next-high-water-mark-ms", hwNext);
+    ijkOpt(4, "last-high-water-mark-ms", hwLast);
+  }
+
+  private void startIjk() throws Exception {
+    ijkPrepared = false; ijkErr = false; ijkDone = false; ijkStartCalled = false;
+    ijkVw = 0; ijkVh = 0;
+    Class<?> c = Class.forName(IJK + "IjkMediaPlayer");
+    ijkMp = build(c);
+    /* categorías de ijkplayer: 1 = formato (FFmpeg), 4 = reproductor */
+    ijkOpt(4, "mediacodec", 0);              /* decodificación por software: es lo que abre todo */
+    ijkOpt(4, "framedrop", 1);
+    ijkOpt(4, "start-on-prepared", 0);
+    ijkOpt(4, "packet-buffering", 1);
+    ijkBufferOptions();                      /* búfer según perfil y tipo de contenido */
+    ijkOpt(4, "opensles", 0);
+    ijkOptS(1, "user_agent", UA);
+    ijkOpt(1, "reconnect", 1);
+    ijkOpt(1, "timeout", 15000000L);
+    ijkOpt(1, "dns_cache_clear", 1);
+    call(ijkMp, "setOnPreparedListener", ijkListener("OnPreparedListener"));
+    call(ijkMp, "setOnErrorListener", ijkListener("OnErrorListener"));
+    call(ijkMp, "setOnCompletionListener", ijkListener("OnCompletionListener"));
+    call(ijkMp, "setDisplay", sv.getHolder());
+    call(ijkMp, "setDataSource", curUrl);
+    try { call(ijkMp, "setScreenOnWhilePlaying", Boolean.TRUE); } catch (Throwable t) { /* opcional */ }
+    call(ijkMp, "prepareAsync");
+  }
+
+  /* 0 cargando, 1 reproduciendo, 2 pausa, 3 terminó, 4 error */
+  private int ijkState() {
+    if (ijkMp == null) return 0;
+    if (ijkErr) return 4;
+    if (ijkDone) return started ? 3 : 4;
+    if (!ijkPrepared) return 0;
+    if (!ijkStartCalled) {
+      ijkStartCalled = true;
+      try { call(ijkMp, "start"); } catch (Throwable t) { return 4; }
+    }
+    try {
+      return Boolean.TRUE.equals(call(ijkMp, "isPlaying")) ? 1 : 2;
+    } catch (Throwable t) {
+      return 1;
+    }
+  }
+
+  private void releaseIjk() {
+    final Object mp = ijkMp;
+    ijkMp = null;
+    if (mp == null) return;
+    new Thread(new Runnable() {
+      @Override public void run() {
+        try { call(mp, "stop"); } catch (Throwable t) { /* ignorar */ }
+        try { call(mp, "release"); } catch (Throwable t) { /* ignorar */ }
+      }
+    }).start();
+  }
+
+  /* Al terminar un episodio con IJK, pasa al siguiente de la cola (si la hay) */
+  private boolean ijkPlayNext() {
+    if (!isIjk() || qUrls.length == 0 || qIdx + 1 >= qUrls.length) return false;
+    try {
+      android.content.Intent i = new android.content.Intent(this, AltPlayerActivity.class);
+      i.putExtras(getIntent());
+      i.putExtra("engine", "ijk");
+      i.putExtra("url", qUrls[qIdx + 1]);
+      i.putExtra("idx", qIdx + 1);
+      i.putExtra("pos", 0L);
+      if (qIdx + 1 < qTitles.length) i.putExtra("title", qTitles[qIdx + 1]);
+      startActivity(i);
+      finish();
+      return true;
+    } catch (Throwable t) {
+      return false;
+    }
+  }
+
+  /* IJK dibuja el video estirado a toda la superficie: hay que ajustar el tamaño de la superficie */
+  private void ijkFitIfNeeded() {
+    try {
+      int w = ((Number) call(ijkMp, "getVideoWidth")).intValue();
+      int hh = ((Number) call(ijkMp, "getVideoHeight")).intValue();
+      if (w > 0 && hh > 0 && (w != ijkVw || hh != ijkVh)) {
+        ijkVw = w;
+        ijkVh = hh;
+        applyIjkLayout();
+      }
+    } catch (Throwable t) { /* ignorar */ }
+  }
+
+  private void applyIjkLayout() {
+    if (sv == null || root == null) return;
+    int dw = root.getWidth(), dh = root.getHeight();
+    if (dw <= 0 || dh <= 0) return;
+    float r;
+    if (aspect == 1) r = 16f / 9f;
+    else if (aspect == 2) r = 4f / 3f;
+    else if (aspect == 3) r = (float) dw / (float) dh;
+    else {
+      if (ijkVw <= 0 || ijkVh <= 0) return;
+      r = (float) ijkVw / (float) ijkVh;
+      try {
+        int sn = ((Number) call(ijkMp, "getVideoSarNum")).intValue();
+        int sd = ((Number) call(ijkMp, "getVideoSarDen")).intValue();
+        if (sn > 0 && sd > 0) r = r * sn / sd;
+      } catch (Throwable t) { /* sin SAR */ }
+    }
+    int w = dw;
+    int hh = Math.round(dw / r);
+    if (hh > dh) { hh = dh; w = Math.round(dh * r); }
+    sv.setLayoutParams(new FrameLayout.LayoutParams(w, hh, Gravity.CENTER));
+  }
+
+  private void ijkCycleTrack(boolean audio) {
+    if (!audio) { say("Subtítulos: usa VLC en Opciones"); return; }
+    try {
+      Object[] arr = (Object[]) call(ijkMp, "getTrackInfo");
+      ArrayList<Integer> idx = new ArrayList<>();
+      for (int i = 0; arr != null && i < arr.length; i++) {
+        if (arr[i] != null && ((Number) call(arr[i], "getTrackType")).intValue() == 2) idx.add(Integer.valueOf(i));
+      }
+      if (idx.size() < 2) { say("No hay otra pista de audio"); return; }
+      int cur = -1;
+      try { cur = ((Number) call(ijkMp, "getSelectedTrack", Integer.valueOf(2))).intValue(); } catch (Throwable t) { /* ignorar */ }
+      int pos = idx.indexOf(Integer.valueOf(cur));
+      int next = idx.get((pos + 1) % idx.size()).intValue();
+      call(ijkMp, "selectTrack", Integer.valueOf(next));
+      say("Audio: pista " + (((pos + 1) % idx.size()) + 1) + " de " + idx.size());
+    } catch (Throwable t) { say("No se pudo cambiar el audio"); }
+  }
+
   /* ===================== Sondeo de estado ===================== */
   private final Runnable tick = new Runnable() {
     @Override public void run() {
@@ -2968,12 +3268,15 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
       if (now - t0 > TIMEOUT_MS) failAttempt("no se pudo iniciar");
       return;
     }
-    int st = isVlc() ? vlcState() : mpvState();
+    int st = isVlc() ? vlcState() : isIjk() ? ijkState() : mpvState();
     if (st == 1 || st == 2) {
       if (!started) {
         started = true;
         tStatus.setText("");
         tStatus.setVisibility(View.GONE);
+        if (isIjk() && !isLive && startPos > 10000) {
+          try { call(ijkMp, "seekTo", Long.valueOf(startPos)); } catch (Throwable t) { /* opcional */ }
+        }
         if (isVlc() && !isLive && startPos > 10000) {
           try { call(vlcMp, "setTime", Long.valueOf(startPos)); } catch (Throwable t) { /* opcional */ }
         }
@@ -2983,7 +3286,7 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
     } else if (st == 4) {
       failAttempt(started ? "error durante la reproducción" : "no pudo abrir el contenido");
     } else if (st == 3) {
-      if (started) finish(); else failAttempt("terminó sin reproducir");
+      if (started) { if (!ijkPlayNext()) finish(); } else failAttempt("terminó sin reproducir");
     } else if (!started && now - t0 > TIMEOUT_MS) {
       failAttempt("sin respuesta en " + (TIMEOUT_MS / 1000) + " s");
     }
@@ -2999,7 +3302,11 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
   private void updateBar() {
     long pos = 0, len = 0;
     try {
-      if (isVlc()) {
+      if (isIjk()) {
+        pos = ((Number) call(ijkMp, "getCurrentPosition")).longValue();
+        len = ((Number) call(ijkMp, "getDuration")).longValue();
+        ijkFitIfNeeded();
+      } else if (isVlc()) {
         pos = ((Number) call(vlcMp, "getTime")).longValue();
         len = ((Number) call(vlcMp, "getLength")).longValue();
       } else {
@@ -3021,6 +3328,7 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
   /* ===================== Control remoto ===================== */
   private boolean paused() {
     try {
+      if (isIjk()) return !Boolean.TRUE.equals(call(ijkMp, "isPlaying"));
       if (isVlc()) return !Boolean.TRUE.equals(call(vlcMp, "isPlaying"));
       return Boolean.TRUE.equals(mpvB("pause"));
     } catch (Throwable t) { return false; }
@@ -3028,7 +3336,9 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
 
   private void togglePause() {
     try {
-      if (isVlc()) {
+      if (isIjk()) {
+        if (paused()) call(ijkMp, "start"); else call(ijkMp, "pause");
+      } else if (isVlc()) {
         if (paused()) call(vlcMp, "play"); else call(vlcMp, "pause");
       } else {
         mpvCmd("cycle", "pause");
@@ -3039,7 +3349,10 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
   private void seekBy(int sec) {
     if (isLive) return;
     try {
-      if (isVlc()) {
+      if (isIjk()) {
+        long cur = ((Number) call(ijkMp, "getCurrentPosition")).longValue();
+        call(ijkMp, "seekTo", Long.valueOf(Math.max(0, cur + sec * 1000L)));
+      } else if (isVlc()) {
         long cur = ((Number) call(vlcMp, "getTime")).longValue();
         call(vlcMp, "setTime", Long.valueOf(Math.max(0, cur + sec * 1000L)));
       } else {
@@ -3052,7 +3365,9 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
   private void cycleAspect() {
     aspect = (aspect + 1) % ASP.length;
     try {
-      if (isVlc()) {
+      if (isIjk()) {
+        applyIjkLayout();
+      } else if (isVlc()) {
         String v = null;
         if (aspect == 1) v = "16:9";
         else if (aspect == 2) v = "4:3";
@@ -3070,6 +3385,7 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
   private void cycleTrack(boolean audio) {
     if (!started) return;
     if (isVlc()) { vlcCycleTrack(audio); return; }
+    if (isIjk()) { ijkCycleTrack(audio); return; }
     try {
       mpvCmd("cycle", audio ? "audio" : "sub");
       say(audio ? "Audio: siguiente pista" : "Subtítulos: siguiente opción");
@@ -3125,6 +3441,7 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
   /* ===================== Cierre ===================== */
   private void releaseEngines() {
     try { releaseVlc(); } catch (Throwable t) { /* ignorar */ }
+    try { releaseIjk(); } catch (Throwable t) { /* ignorar */ }
     try { releaseMpv(); } catch (Throwable t) { /* ignorar */ }
   }
 
@@ -3132,7 +3449,8 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
   protected void onPause() {
     try {
       if (started) {
-        if (isVlc()) { if (!paused()) call(vlcMp, "pause"); }
+        if (isIjk()) { if (!paused()) call(ijkMp, "pause"); }
+        else if (isVlc()) { if (!paused()) call(vlcMp, "pause"); }
         else if (!paused()) mpvCmd("cycle", "pause");
       }
     } catch (Throwable t) { /* ignorar */ }
@@ -3445,7 +3763,7 @@ sed -i '/defaultConfig {/a\        ndk { abiFilters "armeabi-v7a", "arm64-v8a" }
 # versionCode debe subir en cada compilación para que Android acepte la actualización
 sed -i "s/versionCode [0-9]\+/versionCode ${VC}/; s/versionName \"[^\"]*\"/versionName \"3.0.${VC}\"/" android/app/build.gradle
 
-# ---- MPV (libmpv): tercer reproductor de respaldo (ExoPlayer -> VLC -> MPV) ----
+# ---- MPV (libmpv) + IJK (ijkplayer): reproductores de respaldo (ExoPlayer -> IJK -> VLC -> MPV) ----
 # Necesita minSdk 26 (Android 8.0+) y herramientas Android más nuevas. Se guarda copia de los archivos de
 # Gradle ANTES de tocarlos: si la compilación con MPV falla, se restauran y se compila sin MPV (ExoPlayer + VLC).
 rm -rf .mpvbak && mkdir .mpvbak
@@ -3455,7 +3773,7 @@ cp android/gradle/wrapper/gradle-wrapper.properties .mpvbak/wrapper.properties
 [ -f android/variables.gradle ] && cp android/variables.gradle .mpvbak/variables.gradle || true
 [ -f android/gradle.properties ] && cp android/gradle.properties .mpvbak/gradle.properties || true
 MPV_ON=1
-sed -i '/^dependencies {/a\    implementation "dev.jdtech.mpv:libmpv:1.0.0"\n    implementation "androidx.media3:media3-datasource-okhttp:1.9.0"\n    implementation "com.squareup.okhttp3:okhttp:4.12.0"\n    implementation "com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0"' android/app/build.gradle
+sed -i '/^dependencies {/a\    implementation "dev.jdtech.mpv:libmpv:1.0.0"\n    implementation "io.github.carguo:gsyijkjava:1.0.0"\n    implementation "io.github.carguo:gsyvideoplayer-ex_so:14.1.0"\n    implementation "androidx.media3:media3-datasource-okhttp:1.9.0"\n    implementation "com.squareup.okhttp3:okhttp:4.12.0"\n    implementation "com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0"' android/app/build.gradle
 python3 - android/app/build.gradle <<'DESUGAR'
 import sys,re
 p=sys.argv[1]
@@ -3531,14 +3849,7 @@ chmod +x gradlew
 TASK=assembleDebug
 if [ -n "${KEYSTORE_FILE:-}" ] && [ -f "${KEYSTORE_FILE:-}" ]; then TASK=assembleRelease; fi
 build_apk() {
-  if ! ./gradlew $TASK --no-daemon 2>&1 | tee gradle.log; then
-    # Resumen del error: aparece arriba, en la página de la ejecución (Annotations)
-    MSG="$( { grep -E '\.java:[0-9]+: error|^e: ' gradle.log | head -15; sed -n '/What went wrong/,/\* Try:/p' gradle.log | head -30; } || true )"
-    MSG="${MSG//'%'/%25}"; MSG="${MSG//$'\r'/}"; MSG="${MSG//$'\n'/%0A}"
-    echo "::error title=Error de Gradle::${MSG:-No se encontró el detalle; revisa el log}"
-    echo "ERROR: la compilación falló. No se genera APK sin FFmpeg/VLC/MPV."
-    exit 1
-  fi
+  ./gradlew $TASK --no-daemon || { echo "ERROR: la compilación falló. No se genera APK sin FFmpeg/VLC/MPV."; exit 1; }
 }
 build_apk
 cd ..
@@ -3564,6 +3875,7 @@ unzip -l dist/ULTRA4K.apk > /tmp/apk_lista.txt
 MISSING=0
 grep -q -E "libvlc\.so" /tmp/apk_lista.txt || { echo "ERROR: VLC (libvlc.so) NO está en la APK"; MISSING=1; }
 grep -q -E "libmpv\.so" /tmp/apk_lista.txt || { echo "ERROR: MPV (libmpv.so) NO está en la APK"; MISSING=1; }
+grep -q -E "libijkplayer\.so" /tmp/apk_lista.txt && echo "IJK (libijkplayer.so) incluido en la APK" || echo "AVISO: IJK (libijkplayer.so) NO está en la APK; la app seguirá con ExoPlayer, VLC y MPV"
 grep -q -E "libffmpegJNI\.so|libffmpeg" /tmp/apk_lista.txt || { echo "ERROR: decodificador FFmpeg de ExoPlayer NO está en la APK"; MISSING=1; }
 [ "$MISSING" = 0 ] || exit 1
 echo "VERIFICADO: ExoPlayer + FFmpeg + VLC + MPV incluidos en la APK ($(du -h dist/ULTRA4K.apk | cut -f1))"
