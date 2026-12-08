@@ -139,6 +139,8 @@ public class MainActivity extends BridgeActivity {
     registerPlugin(RemoteSetupPlugin.class);
     registerPlugin(ApkUpdaterPlugin.class);
     super.onCreate(savedInstanceState);
+    /* Evita el protector de pantalla de Google TV (Ambient) mientras se ve un canal en la ventana principal */
+    getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     activarPantallaCompleta();
     final android.view.View decor = getWindow().getDecorView();
     decor.setOnSystemUiVisibilityChangeListener(vis -> {
@@ -594,9 +596,35 @@ public class NativePlayerPlugin extends Plugin {
     return false;
   }
 
+  /* Al ir a segundo plano (Inicio, apagar pantalla, abrir otro reproductor) se cierra la conexión del canal y se libera el búfer;
+     al volver, la vista previa se reconecta sola. Antes solo se pausaba y la conexión seguía abierta (el proveedor la contaba). */
+  private boolean resumeNeeded = false;
+
   @Override
   protected void handleOnPause() {
-    if (player != null) player.pause();
+    if (player == null) return;
+    try {
+      if (holder != null && holder.getParent() != null && baseUrl != null && !baseUrl.isEmpty()) {
+        player.stop();
+        player.clearMediaItems();
+        resumeNeeded = true;
+        gen++;
+      } else {
+        player.pause();
+      }
+    } catch (Throwable t) { try { player.pause(); } catch (Throwable t2) { /* ignorar */ } }
+  }
+
+  @Override
+  protected void handleOnResume() {
+    if (!resumeNeeded) return;
+    resumeNeeded = false;
+    try {
+      if (player != null && holder != null && holder.getParent() != null) {
+        tryN = 0;
+        startTry();
+      }
+    } catch (Throwable t) { /* ignorar */ }
   }
 
   @Override
@@ -1041,7 +1069,7 @@ public class NativePlayerPlugin extends Plugin {
   private void toVlc() {
     if (baseUrl.isEmpty()) return;
     vlcUrls.add(baseUrl);
-    if (player != null) player.pause();
+    if (player != null) { player.stop(); player.clearMediaItems(); resumeNeeded = true; gen++; }
     StringBuilder us = new StringBuilder();
     StringBuilder ts = new StringBuilder();
     int idx = chCur - chOff;
@@ -1845,7 +1873,7 @@ public class PlayerActivity extends Activity {
         if (ioErr && liveReconnects < 20 && url != null && url.contains("/live/")) {
           liveReconnects++;
           status.setText("Reconectando…");
-          status.postDelayed(() -> { try { if (player != null) { player.prepare(); player.play(); } } catch (Throwable t) { /* ignorar */ } }, 1500);
+          status.postDelayed(() -> { try { if (player != null && !bgPaused) { player.prepare(); player.play(); } } catch (Throwable t) { /* ignorar */ } }, 1500);
           return;
         }
         String selectedEngine = getIntent().getStringExtra("engine");
@@ -2388,7 +2416,35 @@ public class PlayerActivity extends Activity {
   @Override
   protected void onStop() {
     if (sleepR != null) uiH.removeCallbacks(sleepR);
+    bgStop();
     super.onStop();
+  }
+
+  /* Al salir de la app (Inicio, apagar pantalla) el canal en vivo se detiene y suelta la conexión; al volver se reconecta.
+     Antes seguía descargando en segundo plano. */
+  private boolean bgPaused = false;
+  private MediaItem bgItem = null;
+
+  private void bgStop() {
+    try {
+      if (player == null) return;
+      boolean live = url != null && url.contains("/live/");
+      try { live = live || player.isCurrentMediaItemLive(); } catch (Throwable t) { /* opcional */ }
+      if (live) { bgItem = player.getCurrentMediaItem(); player.stop(); } else { player.pause(); }
+      bgPaused = true;
+    } catch (Throwable t) { /* ignorar */ }
+  }
+
+  @Override
+  protected void onStart() {
+    super.onStart();
+    if (!bgPaused) return;
+    bgPaused = false;
+    try {
+      if (player == null) return;
+      if (bgItem != null) { player.setMediaItem(bgItem); bgItem = null; player.prepare(); }
+      player.play();
+    } catch (Throwable t) { /* ignorar */ }
   }
 
 
