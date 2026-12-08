@@ -107,3 +107,8 @@ Nota de validación: el ZIP contiene el código fuente y el workflow de compilac
 - Causa: la revisión de audio solo se hacía en pantalla completa; si el problema se detectaba en la vista previa, se ignoraba.
 - Ahora: se detecta también en la vista previa y se recuerda; al pasar a pantalla completa se abre VLC solo (sin salir y volver). Además se revisa de nuevo al entrar y a los 2 segundos.
 - Cambio en build-ultra4k.sh (NativePlayerPlugin). Hay que compilar de nuevo la APK.
+
+
+## Novedades (v26 — reconexión de canales en vivo)
+- Reproductor integrado (vista previa y pantalla completa): si el servidor corta el canal o se cae la red, reconecta solo (hasta 60 veces, con espera creciente de 1 a 5 s) en vez de quedarse en "Error de reproductor".
+- Reproductor ExoPlayer a pantalla completa: ante errores de red en canales en vivo reconecta (hasta 20 veces) antes de pasar a VLC/MPV.
