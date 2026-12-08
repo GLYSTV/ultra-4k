@@ -501,7 +501,8 @@ public class NativePlayerPlugin extends Plugin {
     if (url == null) { call.reject("Falta la url"); return; }
     String engine = call.getString("engine", "auto");
     Class<?> target = "vlc".equals(engine) ? VlcPlayerActivity.class
-        : ("mpv".equals(engine) ? AltPlayerActivity.class : PlayerActivity.class);
+        : ("ijk".equals(engine) ? IjkPlayerActivity.class
+        : ("mpv".equals(engine) ? AltPlayerActivity.class : PlayerActivity.class));
     Intent i = new Intent(getContext(), target);
     i.putExtra("engine", engine);
     i.putExtra("url", url);
@@ -1214,6 +1215,202 @@ public class NativePlayerPlugin extends Plugin {
 }
 JAVA
 
+cat > $PKG/IjkPlayerActivity.java <<'IJKJAVA'
+package com.ultra4k.app;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+import tv.danmaku.ijk.media.player.IjkMediaPlayer;
+import tv.danmaku.ijk.media.player.IMediaPlayer;
+
+/* Reproductor ijkplayer (FFmpeg) de ULTRA4K: segundo motor, con reconexión automática en TV en vivo */
+public class IjkPlayerActivity extends Activity implements SurfaceHolder.Callback {
+  private IjkMediaPlayer mp;
+  private SurfaceView sv;
+  private TextView status;
+  private final Handler h = new Handler(Looper.getMainLooper());
+  private String url = "";
+  private String[] qUrls = new String[0];
+  private int qIdx = 0;
+  private int tries = 0, liveRetries = 0;
+  private boolean surfaceReady = false, started = false, paused = false, prepared = false;
+  private int gen = 0;
+
+  @Override
+  protected void onCreate(Bundle b) {
+    super.onCreate(b);
+    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    getWindow().getDecorView().setSystemUiVisibility(
+        android.view.View.SYSTEM_UI_FLAG_FULLSCREEN | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+        android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    url = getIntent().getStringExtra("url");
+    if (url == null) { finish(); return; }
+    String u = getIntent().getStringExtra("urls");
+    if (u != null && !u.isEmpty()) {
+      qUrls = u.split("\n");
+      qIdx = getIntent().getIntExtra("idx", 0);
+    }
+    FrameLayout root = new FrameLayout(this);
+    root.setBackgroundColor(Color.BLACK);
+    sv = new SurfaceView(this);
+    sv.getHolder().addCallback(this);
+    root.addView(sv, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+    status = new TextView(this);
+    status.setTextColor(Color.rgb(236, 248, 216));
+    status.setTextSize(16);
+    status.setPadding(32, 24, 32, 24);
+    root.addView(status, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
+    setContentView(root);
+    status.setText("Cargando con ijkplayer…");
+  }
+
+  @Override public void surfaceCreated(SurfaceHolder holder) { surfaceReady = true; if (!started) begin(); else if (mp != null) mp.setDisplay(holder); }
+  @Override public void surfaceChanged(SurfaceHolder holder, int f, int w, int hh) { }
+  @Override public void surfaceDestroyed(SurfaceHolder holder) { surfaceReady = false; if (mp != null) mp.setDisplay(null); }
+
+  private boolean isLive() { return url != null && url.contains("/live/"); }
+
+  private void begin() {
+    started = true;
+    open();
+  }
+
+  private void releasePlayer() {
+    gen++;
+    if (mp != null) {
+      try { mp.setOnPreparedListener(null); mp.setOnErrorListener(null); mp.setOnCompletionListener(null); mp.setOnInfoListener(null); mp.stop(); mp.release(); } catch (Throwable t) { /* ignorar */ }
+      mp = null;
+    }
+    prepared = false;
+  }
+
+  private void open() {
+    releasePlayer();
+    final int my = gen;
+    try {
+      mp = new IjkMediaPlayer();
+      IjkMediaPlayer.native_setLogLevel(IjkMediaPlayer.IJK_LOG_SILENT);
+      mp.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "user_agent", "VLC/3.0.18 LibVLC/3.0.18");
+      mp.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "reconnect", 1);
+      mp.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "timeout", 15000000L);
+      mp.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "rw_timeout", 15000000L);
+      mp.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "analyzeduration", 1000000L);
+      mp.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "probesize", 2 * 1024 * 1024L);
+      mp.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "fflags", "nobuffer");
+      mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec", 1);
+      mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-auto-rotate", 0);
+      mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-handle-resolution-change", 1);
+      mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "framedrop", 5);
+      mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "start-on-prepared", 1);
+      mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", 1);
+      mp.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max-buffer-size", 8 * 1024 * 1024L);
+      mp.setOnPreparedListener(m -> {
+        if (my != gen) return;
+        prepared = true; tries = 0; liveRetries = 0;
+        status.setText("");
+      });
+      mp.setOnInfoListener((m, what, extra) -> {
+        if (my != gen) return false;
+        if (what == IMediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) status.setText("");
+        else if (what == IMediaPlayer.MEDIA_INFO_BUFFERING_START) status.setText("Cargando…");
+        else if (what == IMediaPlayer.MEDIA_INFO_BUFFERING_END) status.setText("");
+        return false;
+      });
+      mp.setOnCompletionListener(m -> { if (my == gen) onEnded(); });
+      mp.setOnErrorListener((m, what, extra) -> { if (my == gen) onFail(); return true; });
+      if (surfaceReady) mp.setDisplay(sv.getHolder());
+      mp.setDataSource(url);
+      mp.prepareAsync();
+      /* si en 20 s no arranca, tratar como fallo */
+      h.postDelayed(() -> { if (my == gen && !prepared) onFail(); }, 20000);
+    } catch (Throwable t) {
+      onFail();
+    }
+  }
+
+  private void onEnded() {
+    if (qIdx + 1 < qUrls.length) { playAt(qIdx + 1); return; }
+    if (isLive() && liveRetries < 200) {
+      liveRetries++;
+      status.setText("Reconectando…");
+      final int my = gen;
+      h.postDelayed(() -> { if (my == gen) open(); }, 1500);
+      return;
+    }
+    finish();
+  }
+
+  private void onFail() {
+    if (isLive() && prepared && liveRetries < 200) { onEnded(); return; }
+    if (tries < 1) {
+      tries++;
+      status.setText("Reintentando…");
+      final int my = gen;
+      h.postDelayed(() -> { if (my == gen) open(); }, 1000);
+      return;
+    }
+    /* ijkplayer no pudo: abrir VLC (que a su vez cae a MPV si falla) */
+    try {
+      Intent i = new Intent(this, VlcPlayerActivity.class);
+      i.putExtras(getIntent());
+      i.putExtra("engine", "vlc");
+      i.putExtra("fromExo", true);
+      i.putExtra("url", url);
+      i.putExtra("idx", qIdx);
+      releasePlayer();
+      startActivity(i);
+    } catch (Throwable t) { /* ignorar */ }
+    finish();
+  }
+
+  private void playAt(int idx) {
+    if (idx < 0 || idx >= qUrls.length) return;
+    qIdx = idx; url = qUrls[idx]; tries = 0; liveRetries = 0;
+    status.setText("Cargando…");
+    open();
+  }
+
+  @Override
+  public boolean dispatchKeyEvent(KeyEvent e) {
+    if (e.getAction() == KeyEvent.ACTION_DOWN) {
+      int k = e.getKeyCode();
+      boolean live = isLive();
+      if (k == KeyEvent.KEYCODE_MEDIA_NEXT || k == KeyEvent.KEYCODE_CHANNEL_UP || (live && k == KeyEvent.KEYCODE_DPAD_UP)) { playAt(qIdx + 1); return true; }
+      if (k == KeyEvent.KEYCODE_MEDIA_PREVIOUS || k == KeyEvent.KEYCODE_CHANNEL_DOWN || (live && k == KeyEvent.KEYCODE_DPAD_DOWN)) { playAt(qIdx - 1); return true; }
+      if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+        if (mp != null && prepared) { if (paused) { mp.start(); paused = false; } else { mp.pause(); paused = true; } }
+        return true;
+      }
+      if (!live && mp != null && prepared) {
+        if (k == KeyEvent.KEYCODE_DPAD_RIGHT) { mp.seekTo(Math.min(mp.getDuration(), mp.getCurrentPosition() + 10000)); return true; }
+        if (k == KeyEvent.KEYCODE_DPAD_LEFT) { mp.seekTo(Math.max(0, mp.getCurrentPosition() - 10000)); return true; }
+      }
+    }
+    return super.dispatchKeyEvent(e);
+  }
+
+  @Override protected void onStop() { super.onStop(); if (mp != null && prepared) { try { mp.pause(); paused = true; } catch (Throwable t) { } } }
+
+  @Override
+  protected void onDestroy() {
+    h.removeCallbacksAndMessages(null);
+    releasePlayer();
+    super.onDestroy();
+  }
+}
+IJKJAVA
+
 cat > $PKG/VlcPlayerActivity.java <<'JAVA'
 package com.ultra4k.app;
 
@@ -1258,6 +1455,7 @@ public class VlcPlayerActivity extends Activity {
   private int skipMs = 10000;
   private boolean barOn = false, retried = false, resumed = false, userSeek = false;
   private long length = 0;
+  private int liveRetries = 0;
   private int aspect = 0, rateIdx = 1;
 
   private static final MediaPlayer.ScaleType[] SC = {
@@ -1416,6 +1614,7 @@ public class VlcPlayerActivity extends Activity {
     switch (e.type) {
       case MediaPlayer.Event.Playing:
         status.setText("");
+        liveRetries = 0;
         if (!resumed) {
           resumed = true;
           long saved = getSharedPreferences(PREFS, MODE_PRIVATE).getLong(key(), 0);
@@ -1437,7 +1636,13 @@ public class VlcPlayerActivity extends Activity {
         break;
       case MediaPlayer.Event.EndReached:
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(key()).apply();
-        if (qIdx + 1 < qUrls.length) playNext(); else finish();
+        if (qIdx + 1 < qUrls.length) { playNext(); }
+        else if (length <= 0 && liveRetries < 200) {
+          /* Canal en vivo: el servidor cortó la conexión (límite de tiempo). Reconectar en vez de salir. */
+          liveRetries++;
+          status.setText("Reconectando…");
+          h.postDelayed(() -> { try { start(); } catch (Throwable t) { finish(); } }, 1500);
+        } else finish();
         break;
       default: break;
     }
@@ -1802,12 +2007,18 @@ public class PlayerActivity extends Activity {
 
       @Override
       public void onPlayerError(PlaybackException e) {
+        if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && liveReconnects < 20) {
+          liveReconnects++;
+          player.seekToDefaultPosition();
+          player.prepare();
+          return;
+        }
         String selectedEngine = getIntent().getStringExtra("engine");
         // En modo Automático, VLC recibe exactamente la misma URL HLS/TS/MP4.
         // Si el usuario fijó ExoPlayer, respetamos su selección y mostramos el error.
         if (selectedEngine == null || "auto".equals(selectedEngine)) {
           status.setText("Probando otro reproductor…");
-          launchVlc();
+          launchIjk();
         } else {
           status.setText("ExoPlayer no pudo cargar este contenido.");
         }
@@ -1816,6 +2027,12 @@ public class PlayerActivity extends Activity {
       @Override
       public void onPlaybackStateChanged(int st) {
         if (st == Player.STATE_ENDED && qIdx + 1 < qUrls.length) playNext();
+        else if (st == Player.STATE_ENDED && player.isCurrentMediaItemLive() && liveReconnects < 20) {
+          liveReconnects++;
+          player.seekToDefaultPosition();
+          player.prepare();
+          player.play();
+        } else if (st == Player.STATE_READY) liveReconnects = 0;
       }
 
       @Override
@@ -2023,6 +2240,25 @@ public class PlayerActivity extends Activity {
 
   /* Si ExoPlayer no puede, se abre el mismo contenido con VLC */
   private boolean silentSwitched = false;
+  private int liveReconnects = 0;
+
+  private void launchIjk() {
+    try {
+      android.content.Intent i = new android.content.Intent(this, IjkPlayerActivity.class);
+      i.putExtras(getIntent());
+      i.putExtra("engine", "ijk");
+      if (qUrls.length > 0 && qIdx < qUrls.length) {
+        i.putExtra("url", qUrls[qIdx]);
+        i.putExtra("idx", qIdx);
+      } else {
+        i.putExtra("url", getIntent().getStringExtra("url"));
+      }
+      startActivity(i);
+      finish();
+    } catch (Throwable t) {
+      launchVlc();
+    }
+  }
 
   private void launchVlc() {
     android.content.Intent i = new android.content.Intent(this, VlcPlayerActivity.class);
@@ -3402,9 +3638,10 @@ print('iconos ok')
 ICONS
 fi
 
-sed -i 's#<application#<application android:usesCleartextTraffic="true"#' $MAN
+sed -i 's#<application#<application android:usesCleartextTraffic="true" android:largeHeap="true"#' $MAN
 sed -i 's#</application>#    <activity android:name=".PlayerActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />\n    </application>#' $MAN
 sed -i 's#</application>#    <activity android:name=".VlcPlayerActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />\n    </application>#' $MAN
+sed -i 's#</application>#    <activity android:name=".IjkPlayerActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />\n    </application>#' $MAN
 sed -i 's#</application>#    <activity android:name=".AltPlayerActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />\n    </application>#' $MAN
 cat > "$RUNNER_TEMP/deps.txt" <<'DEPS'
     implementation "androidx.media3:media3-exoplayer:1.9.0"
@@ -3415,6 +3652,9 @@ cat > "$RUNNER_TEMP/deps.txt" <<'DEPS'
     implementation "androidx.media3:media3-ui:1.9.0"
     implementation "org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1"
     implementation "org.videolan.android:libvlc-all:3.7.6"
+    implementation "tv.danmaku.ijk.media:ijkplayer-java:0.8.8"
+    implementation "tv.danmaku.ijk.media:ijkplayer-armv7a:0.8.8"
+    implementation "tv.danmaku.ijk.media:ijkplayer-arm64:0.8.8"
 DEPS
 sed -i "/^dependencies {/r $RUNNER_TEMP/deps.txt" android/app/build.gradle
 sed -i '/defaultConfig {/a\        ndk { abiFilters "armeabi-v7a", "arm64-v8a" }' android/app/build.gradle
@@ -3534,6 +3774,7 @@ unzip -l dist/ULTRA4K.apk > /tmp/apk_lista.txt
 MISSING=0
 grep -q -E "libvlc\.so" /tmp/apk_lista.txt || { echo "ERROR: VLC (libvlc.so) NO está en la APK"; MISSING=1; }
 grep -q -E "libmpv\.so" /tmp/apk_lista.txt || { echo "ERROR: MPV (libmpv.so) NO está en la APK"; MISSING=1; }
+grep -q -E "libijkplayer\.so" /tmp/apk_lista.txt || { echo "ERROR: ijkplayer (libijkplayer.so) NO está en la APK"; MISSING=1; }
 grep -q -E "libffmpegJNI\.so|libffmpeg" /tmp/apk_lista.txt || { echo "ERROR: decodificador FFmpeg de ExoPlayer NO está en la APK"; MISSING=1; }
 [ "$MISSING" = 0 ] || exit 1
 echo "VERIFICADO: ExoPlayer + FFmpeg + VLC + MPV incluidos en la APK ($(du -h dist/ULTRA4K.apk | cut -f1))"
