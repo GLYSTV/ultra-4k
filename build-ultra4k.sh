@@ -3748,7 +3748,14 @@ chmod +x gradlew
 TASK=assembleDebug
 if [ -n "${KEYSTORE_FILE:-}" ] && [ -f "${KEYSTORE_FILE:-}" ]; then TASK=assembleRelease; fi
 build_apk() {
-  ./gradlew $TASK --no-daemon || { echo "ERROR: la compilación falló. No se genera APK sin FFmpeg/VLC/MPV."; exit 1; }
+  if ! ./gradlew $TASK --no-daemon 2>&1 | tee gradle.log; then
+    # Resumen del error: aparece arriba, en la página de la ejecución (Annotations)
+    MSG="$( { grep -E '\.java:[0-9]+: error|^e: ' gradle.log | head -15; sed -n '/What went wrong/,/\* Try:/p' gradle.log | head -30; } || true )"
+    MSG="${MSG//'%'/%25}"; MSG="${MSG//$'\r'/}"; MSG="${MSG//$'\n'/%0A}"
+    echo "::error title=Error de Gradle::${MSG:-No se encontró el detalle; revisa el log}"
+    echo "ERROR: la compilación falló. No se genera APK sin FFmpeg/VLC/MPV."
+    exit 1
+  fi
 }
 build_apk
 cd ..
