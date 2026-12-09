@@ -3531,6 +3531,13 @@ button:focus-visible .ln svg,.ghost:focus-visible .ln svg,.btn:focus-visible .ln
     var el=$(id);if(!el)return;
     el.setAttribute('enterkeyhint','search');el.setAttribute('autocomplete','off');el.setAttribute('autocapitalize','off');
     el.addEventListener('keydown',function(e){
+      /* OK/Enter: oculta el teclado y deja el foco en el primer resultado de la búsqueda */
+      if((e.key==='Enter'||e.keyCode===13||e.keyCode===66||e.keyCode===23)&&!e.defaultPrevented){
+        e.preventDefault();e.stopPropagation();
+        el.blur();
+        setTimeout(function(){var t=id==='q'?document.querySelector('#list [data-i]'):document.querySelector('#cats .cc');if(t){try{t.focus()}catch(x){}}},150);
+        return;
+      }
       /* ABAJO: ir a la lista; ESC/Atrás: cerrar el campo */
       if(e.key==='ArrowDown'){var t=id==='q'?document.querySelector('#list [data-i]'):document.querySelector('#cats .cc');if(t){e.preventDefault();e.stopPropagation();t.focus()}}
       if(e.key==='Escape'&&!el.value){e.stopPropagation();toggle(id==='q'?'sq':'sc',el)}
