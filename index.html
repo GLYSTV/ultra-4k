@@ -4041,4 +4041,37 @@ body{color:#ecf8d8}
   })}
 })();
 </script>
+<script id="u4k-ocultar-teclado">
+/* Buscador: al dar OK/Enter se oculta el teclado y se ven los resultados */
+(function(){
+  var armed=false;
+  function es(t){return !!t&&(t.id==='q'||t.id==='cq')}
+  function enter(e){return e.key==='Enter'||e.keyCode===13||e.keyCode===66||e.keyCode===23}
+  function cerrar(el){
+    armed=false;
+    el.setAttribute('inputmode','none');
+    el.readOnly=true;
+    el.blur();
+    el.readOnly=true;
+    try{var k=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.Keyboard;if(k)k.hide().catch(function(){})}catch(x){}
+    setTimeout(function(){
+      el.removeAttribute('inputmode');el.readOnly=false;
+      var t=document.querySelector(el.id==='q'?'#list [data-i]':'#cats .cc');
+      if(t&&document.activeElement!==el){try{t.focus()}catch(x){}}
+    },350);
+  }
+  function parar(e){e.preventDefault();e.stopImmediatePropagation()}
+  window.addEventListener('keydown',function(e){
+    var t=e.target;if(!es(t))return;
+    armed=!t.readOnly;
+    if(armed&&enter(e)){parar(e);cerrar(t)}
+  },true);
+  window.addEventListener('keyup',function(e){
+    var t=e.target;if(es(t)&&armed&&enter(e)){parar(e);cerrar(t)}
+  },true);
+  document.addEventListener('search',function(e){
+    var t=e.target;if(es(t)&&t.value&&document.activeElement===t)cerrar(t);
+  },true);
+})();
+</script>
 </body></html>
