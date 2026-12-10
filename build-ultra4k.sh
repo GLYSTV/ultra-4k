@@ -138,6 +138,7 @@ public class MainActivity extends BridgeActivity {
     registerPlugin(NativePlayerPlugin.class);
     registerPlugin(RemoteSetupPlugin.class);
     registerPlugin(ApkUpdaterPlugin.class);
+    registerPlugin(TecladoPlugin.class);
     super.onCreate(savedInstanceState);
     /* Evita el protector de pantalla de Google TV (Ambient) mientras se ve un canal en la ventana principal */
     getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -176,6 +177,32 @@ public class MainActivity extends BridgeActivity {
   }
 }
 JAVA
+
+cat > $PKG/TecladoPlugin.java <<'TECJAVA'
+package com.ultra4k.app;
+
+import android.content.Context;
+import android.view.View;
+import android.view.inputmethod.InputMethodManager;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+/** Oculta el teclado de Android (el blur de la web no siempre lo cierra). */
+@CapacitorPlugin(name = "Teclado")
+public class TecladoPlugin extends Plugin {
+  @PluginMethod
+  public void ocultar(PluginCall call) {
+    getActivity().runOnUiThread(() -> {
+      View v = getBridge().getWebView();
+      InputMethodManager im = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+      if (im != null && v != null) im.hideSoftInputFromWindow(v.getWindowToken(), 0);
+      call.resolve();
+    });
+  }
+}
+TECJAVA
 
 cat > $PKG/ApkUpdaterPlugin.java <<'UPDJAVA'
 package com.ultra4k.app;

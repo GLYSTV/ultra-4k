@@ -4053,7 +4053,7 @@ body{color:#ecf8d8}
     el.readOnly=true;
     el.blur();
     el.readOnly=true;
-    try{var k=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.Keyboard;if(k)k.hide().catch(function(){})}catch(x){}
+    ocultarNativo();
     setTimeout(function(){
       el.removeAttribute('inputmode');el.readOnly=false;
       var t=document.querySelector(el.id==='q'?'#list [data-i]':'#cats .cc');
@@ -4061,6 +4061,18 @@ body{color:#ecf8d8}
     },350);
   }
   function parar(e){e.preventDefault();e.stopImmediatePropagation()}
+  var TK=null;
+  function ocultarNativo(){
+    try{
+      var C=window.Capacitor;
+      if(!TK&&C&&C.registerPlugin)TK=C.registerPlugin('Teclado');
+      if(TK)TK.ocultar().catch(function(){});
+    }catch(x){}
+  }
+  /* algunos teclados no mandan la tecla Enter, solo el salto de línea */
+  document.addEventListener('beforeinput',function(e){
+    var t=e.target;if(es(t)&&(e.inputType==='insertLineBreak'||e.inputType==='insertParagraph')){e.preventDefault();cerrar(t)}
+  },true);
   window.addEventListener('keydown',function(e){
     var t=e.target;if(!es(t))return;
     armed=!t.readOnly;
