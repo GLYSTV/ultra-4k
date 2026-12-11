@@ -44,7 +44,7 @@ Compilación local: BUILD_NUMBER=<n> KEYSTORE_FILE=... KEYSTORE_PASSWORD=... KEY
 
 ## Novedades traídas de GLYSTV-PRO
 - Opciones del reproductor → "Buffer": Rápido / Normal / Estable. Se guarda y se aplica en la siguiente reproducción.
-  Normal = el comportamiento anterior. Estable usa más búfer (50/120 s) con tope de 64 MB para TV box con poca memoria.
+  Ultra 2/20 s (32 MB), Normal 15/50 s (40 MB), Estable 20/60 s (48 MB, respeta el tope de memoria). Sin búfer hacia atrás.
 - Reproductor: si el decodificador por hardware falla, prueba otro automáticamente (HEVC, VP9, AV1…).
 - Inicio de sesión: botón "↔ Mover QR" para poner el QR a la izquierda o a la derecha (se recuerda).
 - Películas y Series: al escribir 2 o más letras en la lupa se busca en TODO el catálogo, no solo en la carpeta abierta.

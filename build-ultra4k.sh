@@ -1865,15 +1865,15 @@ public class PlayerActivity extends Activity {
     int targetBytes;
     switch (bufProfile) {
       case 0:  bd = new int[]{2000, 20000, 250, 1000}; targetBytes = 32 * 1024 * 1024; break; /* Rápido: zapping ágil */
-      case 2:  bd = new int[]{8000, 30000, 1500, 3000}; targetBytes = 40 * 1024 * 1024; break; /* Estable: sin reservar 120 s */
-      default: bd = new int[]{3000, 15000, 500, 1500}; targetBytes = 24 * 1024 * 1024; break; /* Normal */
+      case 2:  bd = new int[]{20000, 60000, 2500, 5000}; targetBytes = 48 * 1024 * 1024; break; /* Estable: internet lenta o 4K/8K */
+      default: bd = new int[]{15000, 50000, 1000, 2500}; targetBytes = 40 * 1024 * 1024; break; /* Normal */
     }
     androidx.media3.exoplayer.DefaultLoadControl.Builder lcb =
         new androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(bd[0], bd[1], bd[2], bd[3])
             .setTargetBufferBytes(targetBytes)
             .setBackBuffer(0, false)
-            .setPrioritizeTimeOverSizeThresholds(true);
+            .setPrioritizeTimeOverSizeThresholds(bufProfile != 2); /* Estable respeta el tope de MB */
     androidx.media3.exoplayer.DefaultLoadControl lc = lcb.build();
 
     player = new ExoPlayer.Builder(this, rf)
