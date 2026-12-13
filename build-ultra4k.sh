@@ -425,6 +425,57 @@ final class NetKit {
     return base;
   }
 
+  /* Tope de memoria del búfer según el equipo: nunca más de 1/4 de la memoria máxima de la app (entre 16 y 64 MB).
+     En equipos normales no cambia nada; en equipos con poca memoria solo baja el tope. */
+  static int memCap() {
+    try {
+      long q = Runtime.getRuntime().maxMemory() / 4;
+      return (int) Math.max(16L << 20, Math.min(64L << 20, q));
+    } catch (Throwable t) { return 32 << 20; }
+  }
+
+  /* ---- Memoria del reproductor que funcionó, por canal/película (se olvida a los 3 días) ---- */
+  private static final long ENG_TTL_MS = 3L * 24 * 3600 * 1000;
+
+  static String engKey(String url) {
+    try {
+      android.net.Uri u = android.net.Uri.parse(url);
+      String p = u.getPath() == null ? "" : u.getPath().replaceAll("\\.[A-Za-z0-9]{2,4}$", "");
+      return "e" + Integer.toHexString((u.getHost() + ":" + u.getPort() + p).hashCode());
+    } catch (Throwable t) { return null; }
+  }
+
+  /* Devuelve "vlc" o "mpv" si ese motor funcionó antes en este canal; null si no hay memoria */
+  static String engGet(android.content.Context c, String url) {
+    try {
+      String k = engKey(url);
+      if (k == null) return null;
+      String v = c.getSharedPreferences("ultra4k_eng", 0).getString(k, null);
+      if (v == null) return null;
+      String[] a = v.split("\\|");
+      if (a.length < 2 || System.currentTimeMillis() - Long.parseLong(a[1]) > ENG_TTL_MS) return null;
+      return a[0];
+    } catch (Throwable t) { return null; }
+  }
+
+  static void engPut(android.content.Context c, String url, String eng) {
+    try {
+      String k = engKey(url);
+      if (k == null) return;
+      android.content.SharedPreferences sp = c.getSharedPreferences("ultra4k_eng", 0);
+      android.content.SharedPreferences.Editor ed = sp.edit();
+      if (sp.getAll().size() > 400) ed.clear();
+      ed.putString(k, eng + "|" + System.currentTimeMillis()).apply();
+    } catch (Throwable t) { /* opcional */ }
+  }
+
+  static void engDel(android.content.Context c, String url) {
+    try {
+      String k = engKey(url);
+      if (k != null) c.getSharedPreferences("ultra4k_eng", 0).edit().remove(k).apply();
+    } catch (Throwable t) { /* opcional */ }
+  }
+
   static OkHttpDataSource.Factory factory(String userAgent, int connectMs, int readMs) {
     OkHttpClient c = client().newBuilder()
         .connectTimeout(connectMs, TimeUnit.MILLISECONDS)
@@ -665,17 +716,17 @@ public class NativePlayerPlugin extends Plugin {
 
   private void ensurePlayer() {
     if (player != null) return;
-    androidx.media3.datasource.DataSource.Factory http = NetKit.factory("VLC/3.0.18 LibVLC/3.0.18", 8000, 15000);
+    androidx.media3.datasource.DataSource.Factory http = NetKit.factory("VLC/3.0.18 LibVLC/3.0.18", 6000, 12000);
     httpF = (androidx.media3.datasource.okhttp.OkHttpDataSource.Factory) http;
     DefaultRenderersFactory rf = new DefaultRenderersFactory(getActivity())
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER);
     int profile = getActivity().getSharedPreferences("ultra4k_prefs", android.content.Context.MODE_PRIVATE).getInt("buffer", 0);
-    int[] previewBuffer = profile == 0 ? new int[]{1500, 12000, 250, 1000} :
+    int[] previewBuffer = profile == 0 ? new int[]{5000, 20000, 1000, 3000} :
         (profile == 2 ? new int[]{8000, 30000, 1500, 3000} : new int[]{3000, 15000, 500, 1500});
     androidx.media3.exoplayer.DefaultLoadControl pvLc =
         new androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(previewBuffer[0], previewBuffer[1], previewBuffer[2], previewBuffer[3])
-            .setTargetBufferBytes(profile == 0 ? 16 * 1024 * 1024 : (profile == 2 ? 40 * 1024 * 1024 : 24 * 1024 * 1024))
+            .setTargetBufferBytes(Math.min(profile == 0 ? 24 * 1024 * 1024 : (profile == 2 ? 40 * 1024 * 1024 : 24 * 1024 * 1024), NetKit.memCap()))
             .setBackBuffer(0, false)
             .build();
     player = new ExoPlayer.Builder(getActivity(), rf)
@@ -1336,6 +1387,9 @@ public class VlcPlayerActivity extends Activity {
   private int qIdx = 0;
   private int skipMs = 10000;
   private boolean barOn = false, retried = false, resumed = false, userSeek = false;
+  /* Vigilante de progreso */
+  private long lastPos = -1, lastMoveAt = 0, healthySince = 0;
+  private int posMoves = 0, stallRetries = 0;
   private long length = 0;
   private int liveRetries = 0;
   private int aspect = 0, rateIdx = 1;
@@ -1351,9 +1405,46 @@ public class VlcPlayerActivity extends Activity {
   private final Runnable tick = new Runnable() {
     @Override public void run() {
       updateProgress();
+      try { checkStall(); } catch (Throwable t) { /* ignorar */ }
       h.postDelayed(this, 1000);
     }
   };
+
+  /* Vigilante: si ya estaba reproduciendo y la imagen deja de avanzar (aunque VLC no dé error),
+     reconecta VLC (2 veces, retomando donde iba) y después pasa a MPV. Solo actúa tras ver avanzar
+     la posición al menos 3 veces, para no dar falsas alarmas. */
+  private void checkStall() {
+    if (mp == null || !resumed || userSeek) { lastMoveAt = android.os.SystemClock.elapsedRealtime(); return; }
+    long now = android.os.SystemClock.elapsedRealtime();
+    int st = mp.getPlayerState();
+    if (st == 4) { lastMoveAt = now; return; }  /* en pausa */
+    long pos = mp.getTime();
+    if (pos >= 0 && pos != lastPos) {
+      if (lastPos >= 0) posMoves++;
+      lastPos = pos;
+      lastMoveAt = now;
+      if (healthySince == 0) healthySince = now;
+      if (now - healthySince > 60000) stallRetries = 0;
+    }
+    boolean armed = posMoves >= 3 || st == 1 || st == 2;
+    if (!armed || now - lastMoveAt < (length <= 0 ? 12000L : 18000L)) return;
+    lastMoveAt = now;
+    posMoves = 0;
+    healthySince = 0;
+    if (stallRetries < 2) {
+      stallRetries++;
+      status.setText("Reconectando…");
+      if (length > 0 && lastPos > 10000) getSharedPreferences(PREFS, MODE_PRIVATE).edit().putLong(key(), lastPos).apply();
+      resumed = false;
+      lastPos = -1;
+      try { mp.stop(); } catch (Throwable t) { /* ignorar */ }
+      try { start(); } catch (Throwable t) { finish(); }
+    } else {
+      stallRetries = 0;
+      if (getIntent().getBooleanExtra("fromExo", false) && launchMpv()) return;
+      status.setText("VLC se quedó cargando. Prueba otro canal o reproductor.");
+    }
+  }
 
   @Override
   protected void onCreate(Bundle b) {
@@ -1499,6 +1590,8 @@ public class VlcPlayerActivity extends Activity {
         liveRetries = 0;
         if (!resumed) {
           resumed = true;
+          /* Si llegó aquí porque ExoPlayer falló, recordar que VLC sí funciona en este canal */
+          if (getIntent().getBooleanExtra("fromExo", false)) NetKit.engPut(this, url, "vlc");
           long saved = getSharedPreferences(PREFS, MODE_PRIVATE).getLong(key(), 0);
           if (saved > 5000) mp.setTime(saved);
         }
@@ -1538,6 +1631,7 @@ public class VlcPlayerActivity extends Activity {
       String t = getIntent().getStringExtra("title");
       i.putExtra("title", t == null ? "" : t);
       i.putExtra("engine", "mpv");
+      i.putExtra("fromVlc", true);
       // Conservar la cola de episodios/canales si el reproductor automático llega al último respaldo.
       if (qUrls != null && qUrls.length > 0) {
         i.putExtra("urls", android.text.TextUtils.join("\n", qUrls));
@@ -1850,7 +1944,7 @@ public class PlayerActivity extends Activity {
       addExtraButtons(pv, root);
     });
 
-    androidx.media3.datasource.DataSource.Factory http = NetKit.factory("VLC/3.0.18 LibVLC/3.0.18", 8000, 20000);
+    androidx.media3.datasource.DataSource.Factory http = NetKit.factory("VLC/3.0.18 LibVLC/3.0.18", 6000, 12000);
 
     DefaultRenderersFactory rf =
         new DefaultRenderersFactory(this)
@@ -1864,16 +1958,16 @@ public class PlayerActivity extends Activity {
     int[] bd;
     int targetBytes;
     switch (bufProfile) {
-      case 0:  bd = new int[]{2000, 20000, 250, 1000}; targetBytes = 32 * 1024 * 1024; break; /* Rápido: zapping ágil */
-      case 2:  bd = new int[]{20000, 60000, 2500, 5000}; targetBytes = 48 * 1024 * 1024; break; /* Estable: internet lenta o 4K/8K */
-      default: bd = new int[]{15000, 50000, 1000, 2500}; targetBytes = 40 * 1024 * 1024; break; /* Normal */
+      case 0:  bd = new int[]{10000, 40000, 1000, 4000}; targetBytes = 48 * 1024 * 1024; break; /* Rápido sin cortes: empieza con 1 s y siempre mantiene 10 s+ de reserva */
+      case 2:  bd = new int[]{30000, 90000, 3000, 8000}; targetBytes = 64 * 1024 * 1024; break; /* Estable: internet lenta o 4K/8K */
+      default: bd = new int[]{15000, 50000, 1500, 5000}; targetBytes = 48 * 1024 * 1024; break; /* Normal */
     }
     androidx.media3.exoplayer.DefaultLoadControl.Builder lcb =
         new androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(bd[0], bd[1], bd[2], bd[3])
-            .setTargetBufferBytes(targetBytes)
+            .setTargetBufferBytes(Math.min(targetBytes, NetKit.memCap()))
             .setBackBuffer(0, false)
-            .setPrioritizeTimeOverSizeThresholds(bufProfile != 2); /* Estable respeta el tope de MB */
+            .setPrioritizeTimeOverSizeThresholds(bufProfile != 2 && NetKit.memCap() >= 48 * 1024 * 1024); /* Estable o equipo con poca memoria: respeta el tope de MB */
     androidx.media3.exoplayer.DefaultLoadControl lc = lcb.build();
 
     player = new ExoPlayer.Builder(this, rf)
@@ -1903,6 +1997,42 @@ public class PlayerActivity extends Activity {
           status.postDelayed(() -> { try { if (player != null && !bgPaused) { player.prepare(); player.play(); } } catch (Throwable t) { /* ignorar */ } }, 1500);
           return;
         }
+        /* Escalera de fallos antes de cambiar de reproductor */
+        String info = errInfo(e);
+        if (!audioOff && isAudioDecodeError(e, info)) {
+          /* Audio que este equipo no puede decodificar: sigue con vídeo, sin sonido */
+          audioOff = true;
+          player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+              .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build());
+          player.prepare();
+          player.play();
+          status.setText("El vídeo se está reproduciendo sin sonido en este equipo.");
+          return;
+        }
+        boolean dead = info.startsWith("HTTP 404") || info.startsWith("HTTP 401") || info.startsWith("HTTP 403");
+        if (!dead && !slowRetried) {
+          /* Primer fallo: reintentar una vez a los 2 s (cortes pasajeros del servidor) */
+          slowRetried = true;
+          status.setText("El canal no respondió. Reintentando en 2 segundos…");
+          status.postDelayed(() -> {
+            try { if (player != null && !bgPaused && !isFinishing()) { player.setMediaItem(NetKit.mediaItemForUrl(url)); player.prepare(); player.play(); } }
+            catch (Throwable t) { /* ignorar */ }
+          }, 2000);
+          return;
+        }
+        if (!dead && !altTried) {
+          /* Probar la otra variante del mismo canal en vivo (.ts <-> .m3u8) */
+          String alt = altUrl(url);
+          if (alt != null) {
+            altTried = true;
+            url = alt;
+            status.setText("Intentando otra opción de reproducción…");
+            player.setMediaItem(NetKit.mediaItemForUrl(alt));
+            player.prepare();
+            player.play();
+            return;
+          }
+        }
         String selectedEngine = getIntent().getStringExtra("engine");
         // En modo Automático, VLC recibe exactamente la misma URL HLS/TS/MP4.
         // Si el usuario fijó ExoPlayer, respetamos su selección y mostramos el error.
@@ -1922,11 +2052,16 @@ public class PlayerActivity extends Activity {
           player.seekToDefaultPosition();
           player.prepare();
           player.play();
-        } else if (st == Player.STATE_READY) liveReconnects = 0;
+        } else if (st == Player.STATE_READY) { liveReconnects = 0; stallSince = 0; stallHits = 0; }
+        if (st == Player.STATE_BUFFERING) armWatch();
       }
 
       @Override
       public void onRenderedFirstFrame() {
+        playStarted = true;
+        NetKit.engDel(PlayerActivity.this, url);
+        stallSince = 0;
+        stallHits = 0;
         long sec10 = (android.os.SystemClock.elapsedRealtime() - t0) / 100;
         status.setText("");
         status.removeCallbacks(clear);
@@ -2125,6 +2260,105 @@ public class PlayerActivity extends Activity {
       finish();
     } catch (Throwable t) {
       say("No se pudo abrir MPV");
+    }
+  }
+
+  private boolean audioOff = false, slowRetried = false, altTried = false, memChecked = false;
+
+  private String errInfo(PlaybackException e) {
+    try {
+      Throwable c = e.getCause();
+      if (c instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)
+        return "HTTP " + ((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) c).responseCode;
+      String m = c == null ? "" : String.valueOf(c.getMessage());
+      return e.getErrorCodeName() + (m.length() > 0 ? " (" + (m.length() > 80 ? m.substring(0, 80) : m) + ")" : "");
+    } catch (Throwable t) { return "ERROR"; }
+  }
+
+  private String altUrl(String u) {
+    try {
+      if (u == null) return null;
+      int q = u.indexOf('?');
+      String base = q >= 0 ? u.substring(0, q) : u;
+      String rest = q >= 0 ? u.substring(q) : "";
+      String low = base.toLowerCase(java.util.Locale.ROOT);
+      if (!base.contains("/live/")) return null;  /* solo canales en vivo: películas y series no tienen variante */
+      if (low.endsWith(".m3u8")) return base.substring(0, base.length() - 5) + ".ts" + rest;
+      if (low.endsWith(".ts")) return base.substring(0, base.length() - 3) + ".m3u8" + rest;
+    } catch (Exception ex) { /* opcional */ }
+    return null;
+  }
+
+  private boolean isAudioDecodeError(PlaybackException e, String info) {
+    int c = e.errorCode;
+    boolean dec = c == PlaybackException.ERROR_CODE_DECODING_FAILED
+        || c == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+        || c == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES
+        || c == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+        || c == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED
+        || c == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED;
+    if (!dec) return false;
+    try {
+      if (e instanceof androidx.media3.exoplayer.ExoPlaybackException) {
+        androidx.media3.common.Format f = ((androidx.media3.exoplayer.ExoPlaybackException) e).rendererFormat;
+        if (f != null && f.sampleMimeType != null) return f.sampleMimeType.startsWith("audio/");
+      }
+    } catch (Throwable t) { /* usa el texto del error */ }
+    String m = info.toLowerCase(java.util.Locale.ROOT);
+    return m.contains("audio") || m.contains("mp3") || m.contains("aac") || m.contains("ac3");
+  }
+
+  /* Vigilante de carga: si el reproductor se queda "cargando" sin avanzar (aunque no dé error),
+     reconecta y, si sigue igual, cambia a VLC (y de ahí a MPV) sin esperar a que haya un error. */
+  private long stallSince = 0;
+  private int stallHits = 0;
+  private boolean watchOn = false;
+  private boolean playStarted = false;
+  private final Runnable stallWatch = new Runnable() {
+    @Override public void run() {
+      watchOn = false;
+      if (player == null || isFinishing()) return;
+      try { checkStall(); } catch (Throwable t) { /* ignorar */ }
+      armWatch();
+    }
+  };
+
+  private void armWatch() {
+    if (watchOn || player == null || status == null) return;
+    watchOn = true;
+    status.postDelayed(stallWatch, 1000);
+  }
+
+  private void checkStall() {
+    if (bgPaused || stallHits >= 6 || player.getPlaybackState() != Player.STATE_BUFFERING) { stallSince = 0; return; }
+    long now = android.os.SystemClock.elapsedRealtime();
+    if (stallSince == 0) { stallSince = now; return; }
+    boolean live = url != null && url.contains("/live/");
+    try { live = live || player.isCurrentMediaItemLive(); } catch (Throwable t) { /* opcional */ }
+    /* Tiempo máximo cargando: en vivo es menor; películas y series esperan más (archivos pesados) */
+    long limit = playStarted ? (live ? 10000L : 15000L) : (live ? 12000L : 20000L);
+    if (now - stallSince < limit) return;
+    stallSince = now;
+    stallHits++;
+    if (stallHits <= 2) {
+      try {
+        long pos = (playStarted && !live) ? player.getCurrentPosition() : 0;
+        MediaItem mi = player.getCurrentMediaItem();
+        if (mi != null) {
+          status.setText("Reconectando…");
+          if (pos > 0) player.setMediaItem(mi, pos); else player.setMediaItem(mi);
+          player.prepare();
+          player.play();
+          return;
+        }
+      } catch (Throwable t) { /* seguir al siguiente escalón */ }
+    }
+    String selectedEngine = getIntent().getStringExtra("engine");
+    if (selectedEngine == null || "auto".equals(selectedEngine)) {
+      status.setText("Cambiando de reproductor…");
+      launchVlc();
+    } else {
+      status.setText("ExoPlayer no pudo cargar este contenido.");
     }
   }
 
@@ -2343,7 +2577,7 @@ public class PlayerActivity extends Activity {
   }
 
   /* Perfiles de búfer (se guardan y se aplican en la siguiente reproducción) */
-  private static final String[] BUF_NAMES = {"Ultra (más rápido)", "Normal", "Estable"};
+  private static final String[] BUF_NAMES = {"Rápido sin cortes", "Normal", "Estable"};
 
   private int bufferProfile() {
     int b = getSharedPreferences("ultra4k_prefs", MODE_PRIVATE).getInt("buffer", 0);
@@ -2353,9 +2587,9 @@ public class PlayerActivity extends Activity {
   private void pickBuffer() {
     new SideMenu(this).setTitle("Buffer")
         .setItems(new String[]{
-            "Rápido · menos retraso en TV en vivo",
-            "Normal · uso general",
-            "Estable · internet lenta o 4K"}, (d, w) -> {
+            "Rápido sin cortes · empieza en ~1 s · reserva 10/40 s · recomendado",
+            "Normal · 15/50 s · uso general",
+            "Estable · 30/90 s · internet lenta o 4K"}, (d, w) -> {
           getSharedPreferences("ultra4k_prefs", MODE_PRIVATE).edit().putInt("buffer", w).apply();
           say("Buffer: " + BUF_NAMES[w] + " · se aplica en la próxima reproducción");
         }).show();
@@ -2487,8 +2721,28 @@ public class PlayerActivity extends Activity {
   }
 
   private void start() {
+    /* Si en este canal ya funcionó VLC o MPV (y ExoPlayer falló), abrir directo con ese; solo en modo Automático */
+    if (!memChecked) {
+      memChecked = true;
+      String eng = getIntent().getStringExtra("engine");
+      if (eng == null || "auto".equals(eng)) {
+        String me = NetKit.engGet(this, url);
+        if ("vlc".equals(me)) { status.setText("Abriendo con VLC (funcionó antes en este canal)…"); launchVlc(); return; }
+        if ("mpv".equals(me)) { status.setText("Abriendo con MPV (funcionó antes en este canal)…"); launchMpv(); return; }
+      }
+    }
     NetKit.warm(url);
     t0 = android.os.SystemClock.elapsedRealtime();
+    slowRetried = false;
+    altTried = false;
+    if (audioOff) {
+      audioOff = false;
+      try { player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).build()); } catch (Throwable t) { /* opcional */ }
+    }
+    playStarted = false;
+    stallSince = 0;
+    stallHits = 0;
+    armWatch();
     long saved = 0;
     if (!retried) saved = getSharedPreferences(PREFS, MODE_PRIVATE).getLong(resumeKey, 0);
     MediaItem item = NetKit.mediaItemForUrl(url);
@@ -2531,6 +2785,7 @@ public class PlayerActivity extends Activity {
   @Override
   protected void onDestroy() {
     saveResume();
+    try { if (status != null) status.removeCallbacks(stallWatch); } catch (Throwable t) { /* ignorar */ }
     if (player != null) player.release();
     super.onDestroy();
   }
@@ -2597,6 +2852,9 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
   private String curUrl = "";
 
   private boolean engineStarted = false, started = false, destroyed = false, finalFail = false;
+  /* Vigilante de progreso (VLC / MPV) */
+  private long lastPos = -1, lastMoveAt = 0, healthySince = 0;
+  private int posMoves = 0, stallRetries = 0;
   private boolean isLive = false;
   private long t0 = 0;
   private int aspect = 0;
@@ -2822,6 +3080,7 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
     engineStarted = false;
     isLive = !(curUrl.contains("/movie/") || curUrl.contains("/series/"));
     t0 = SystemClock.elapsedRealtime();
+    lastPos = -1; lastMoveAt = t0; posMoves = 0;
     tEngine.setText(isVlc() ? "VLC" : "MPV");
     tStatus.setVisibility(View.VISIBLE);
     tStatus.setText("Probando con " + (isVlc() ? "VLC" : "MPV") + "…");
@@ -2845,6 +3104,7 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
 
   private void showFinalError() {
     finalFail = true;
+    try { NetKit.engDel(this, urls[0]); } catch (Throwable t) { /* opcional */ }  /* ningún motor sirvió: la próxima vez probar ExoPlayer otra vez */
     started = false;
     releaseEngines();
     try { if (sv != null) root.removeView(sv); } catch (Throwable t) { /* ignorar */ }
@@ -3075,6 +3335,45 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
     }
   };
 
+  private long curPos() {
+    try {
+      if (isVlc()) return ((Number) call(vlcMp, "getTime")).longValue();
+      Double p = mpvD("time-pos");
+      return p == null ? -1 : (long) (p * 1000);
+    } catch (Throwable t) { return -1; }
+  }
+
+  /* Vigilante: si ya estaba reproduciendo y la imagen deja de avanzar (aunque el motor no dé error),
+     reconecta el mismo motor (2 veces, retomando donde iba) y después pasa al siguiente.
+     Solo se activa tras ver avanzar la posición, para no dar falsas alarmas. */
+  private void checkAltStall(int st, long now) {
+    if (!started || finalFail) return;
+    if (st == 2) { lastMoveAt = now; return; }  /* en pausa */
+    long pos = curPos();
+    if (pos >= 0 && pos != lastPos) {
+      if (lastPos >= 0) posMoves++;
+      lastPos = pos;
+      lastMoveAt = now;
+      if (healthySince == 0) healthySince = now;
+      if (now - healthySince > 60000) stallRetries = 0;
+    }
+    boolean armed = posMoves >= 3 || (isVlc() && st == 0);
+    if (!armed || now - lastMoveAt < (isLive ? 12000L : 18000L)) return;
+    lastMoveAt = now;
+    posMoves = 0;
+    healthySince = 0;
+    if (!isLive && lastPos > 10000) startPos = lastPos;
+    if (stallRetries < 2) {
+      stallRetries++;
+      attemptIdx--;  /* repite el mismo motor */
+      nextAttempt();
+      tStatus.setText("Reconectando…");
+    } else {
+      stallRetries = 0;
+      failAttempt("se quedó cargando");
+    }
+  }
+
   private void poll() {
     if (finalFail || attemptIdx < 0 || attemptIdx >= attempts.size()) return;
     long now = SystemClock.elapsedRealtime();
@@ -3083,9 +3382,13 @@ public class AltPlayerActivity extends Activity implements SurfaceHolder.Callbac
       return;
     }
     int st = isVlc() ? vlcState() : mpvState();
+    checkAltStall(st, now);
+    if (finalFail || !engineStarted) return;  /* el vigilante pudo reiniciar el intento */
     if (st == 1 || st == 2) {
       if (!started) {
         started = true;
+        /* Si llegó aquí porque VLC falló en modo automático, recordar que este motor sí funciona en este canal */
+        if (getIntent().getBooleanExtra("fromVlc", false)) NetKit.engPut(this, curUrl, engine);
         tStatus.setText("");
         tStatus.setVisibility(View.GONE);
         if (isVlc() && !isLive && startPos > 10000) {
