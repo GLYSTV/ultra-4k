@@ -2681,7 +2681,11 @@ syncOverlayFav();
   if(im){var lg=new Image();lg.className='intro-logo';lg.alt='ULTRA4K';lg.onload=function(){im.innerHTML='';im.appendChild(lg)};lg.src='logo.png'}
   setTimeout(function(){var i=$('intro');if(i)i.click()},900);
   /* Póster de relleno si la imagen falla */
-  document.addEventListener('error',function(e){var t=e.target;if(t&&t.tagName==='IMG'&&t.closest){var p=t.closest('.im');if(p)p.classList.add('nopic')}},true);
+  document.addEventListener('error',function(e){var t=e.target;if(t&&t.tagName==='IMG'&&t.closest){var p=t.closest('.im');
+    if(t.closest('.im,.ch,.pc,.hc')&&!t.dataset.rt){t.dataset.rt='1';var s=t.getAttribute('src')||'';
+      if(/^http:\/\//i.test(s)){t.src=s.replace(/^http:/i,'https:');return}
+      if(s){setTimeout(function(){t.src=s},1200);return}}
+    if(p)p.classList.add('nopic')}},true);
   /* Lista: conserva la posición y carga por partes al llegar al final */
   var io=null,oR=window.render;
   function watch(){var m=$('more');if(!m||!window.IntersectionObserver)return;
