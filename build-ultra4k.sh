@@ -497,6 +497,68 @@ final class NetKit {
 }
 NETJAVA
 
+cat > $PKG/CalidadUi.java <<'CALJAVA'
+package com.ultra4k.app;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import androidx.media3.common.C;
+import androidx.media3.common.Format;
+import androidx.media3.common.Player;
+import androidx.media3.common.TrackSelectionOverride;
+import androidx.media3.common.TrackSelectionParameters;
+import androidx.media3.common.Tracks;
+import java.util.ArrayList;
+
+/** Muestra la calidad recibida y permite elegir pista de video, audio o subtitulos. */
+final class CalidadUi {
+  static String describe(Format f) {
+    if (f == null) return "sin datos";
+    String s = f.width > 0 ? f.width + " x " + f.height : "";
+    String m = f.sampleMimeType == null ? "" : f.sampleMimeType.substring(f.sampleMimeType.indexOf('/') + 1);
+    m = m.equals("avc") ? "H.264" : m.equals("hevc") ? "H.265" : m.equals("mp4a-latm") ? "AAC" : m.toUpperCase();
+    if (f.channelCount > 0) m += " · " + f.channelCount + " ch";
+    if (f.language != null && f.width <= 0) m = f.language + " · " + m;
+    if (f.bitrate > 0) m += " · " + (f.bitrate / 1000) + " kbps";
+    return s.isEmpty() ? m : s + " · " + m;
+  }
+
+  static String actual(Player p) {
+    if (p == null) return "sin datos";
+    for (Tracks.Group g : p.getCurrentTracks().getGroups())
+      if (g.getType() == C.TRACK_TYPE_VIDEO)
+        for (int i = 0; i < g.length; i++)
+          if (g.isTrackSelected(i)) return describe(g.getTrackFormat(i));
+    return "sin datos";
+  }
+
+  static void elegir(Activity a, final Player p, final int type) {
+    if (p == null) return;
+    final ArrayList<String> names = new ArrayList<>();
+    final ArrayList<TrackSelectionOverride> picks = new ArrayList<>();
+    names.add("Automática");
+    picks.add(null);
+    for (Tracks.Group g : p.getCurrentTracks().getGroups()) {
+      if (g.getType() != type) continue;
+      for (int i = 0; i < g.length; i++) {
+        if (!g.isTrackSupported(i)) continue;
+        names.add((g.isTrackSelected(i) ? "● " : "") + describe(g.getTrackFormat(i)));
+        picks.add(new TrackSelectionOverride(g.getMediaTrackGroup(), i));
+      }
+    }
+    if (type == C.TRACK_TYPE_TEXT) names.add("Desactivados");
+    String title = type == C.TRACK_TYPE_VIDEO ? "Calidad de video" : type == C.TRACK_TYPE_AUDIO ? "Audio" : "Subtítulos";
+    new AlertDialog.Builder(a).setTitle(title).setItems(names.toArray(new String[0]), (d, w) -> {
+      TrackSelectionParameters.Builder b = p.getTrackSelectionParameters().buildUpon()
+          .clearOverridesOfType(type)
+          .setTrackTypeDisabled(type, w >= picks.size());
+      if (w > 0 && w < picks.size()) b.setOverrideForType(picks.get(w));
+      p.setTrackSelectionParameters(b.build());
+    }).show();
+  }
+}
+CALJAVA
+
 cat > $PKG/NativePlayerPlugin.java <<'JAVA'
 package com.ultra4k.app;
 
@@ -733,6 +795,9 @@ public class NativePlayerPlugin extends Plugin {
         .setLoadControl(pvLc)
         .setMediaSourceFactory(new DefaultMediaSourceFactory(getActivity()).setDataSourceFactory(http))
         .build();
+    /* Siempre la resolucion mas alta que ofrezca la transmision */
+    player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+        .setForceHighestSupportedBitrate(true).build());
     player.addListener(new Player.Listener() {
       @Override
       public void onTracksChanged(Tracks tracks) {
@@ -1085,17 +1150,21 @@ public class NativePlayerPlugin extends Plugin {
   private void showOptions() {
     showCtl();
     final String[] items = {
+        "Calidad: " + CalidadUi.actual(player),
         "Relación de aspecto: " + ASP[aspectMode],
-        "Audio: " + (audioName.isEmpty() ? "Automática" : audioName),
+        "Audio",
+        "Subtítulos",
         muted ? "Activar sonido" : "Silenciar",
         fav ? "Quitar de favoritos" : "A\u00f1adir a favoritos"
     };
     new android.app.AlertDialog.Builder(getActivity())
         .setTitle("Opciones")
         .setItems(items, (d, which) -> {
-          if (which == 0) cycleAspect();
-          else if (which == 1) cycleAudio();
-          else if (which == 2) toggleMute();
+          if (which == 0) CalidadUi.elegir(getActivity(), player, C.TRACK_TYPE_VIDEO);
+          else if (which == 1) cycleAspect();
+          else if (which == 2) CalidadUi.elegir(getActivity(), player, C.TRACK_TYPE_AUDIO);
+          else if (which == 3) CalidadUi.elegir(getActivity(), player, C.TRACK_TYPE_TEXT);
+          else if (which == 4) toggleMute();
           else notifyListeners("fav", new JSObject());
         })
         .show();
@@ -1976,6 +2045,9 @@ public class PlayerActivity extends Activity {
             new DefaultMediaSourceFactory(this)
                 .setDataSourceFactory(http))
         .build();
+    /* Siempre la resolucion mas alta que ofrezca la transmision */
+    player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+        .setForceHighestSupportedBitrate(true).build());
 
     pv.setPlayer(player);
 
@@ -2552,6 +2624,7 @@ public class PlayerActivity extends Activity {
 
   private void showMenu() {
     java.util.ArrayList<String> it = new java.util.ArrayList<>();
+    it.add("Calidad: " + CalidadUi.actual(player));
     it.add("Audio");
     it.add("Subtítulos");
     it.add("Velocidad");
@@ -2563,8 +2636,10 @@ public class PlayerActivity extends Activity {
     if (url != null && url.contains("/live/")) it.add("Formato de respaldo");
     new SideMenu(this)
         .setTitle("Opciones")
-        .setItems(it.toArray(new String[0]), (d, w) -> {
-          if (w == 0) pickTrack(C.TRACK_TYPE_AUDIO);
+        .setItems(it.toArray(new String[0]), (d, n) -> {
+          int w = n - 1;
+          if (n == 0) CalidadUi.elegir(this, player, C.TRACK_TYPE_VIDEO);
+          else if (w == 0) pickTrack(C.TRACK_TYPE_AUDIO);
           else if (w == 1) pickTrack(C.TRACK_TYPE_TEXT);
           else if (w == 2) pickSpeed();
           else if (w == 3) pickSleep();

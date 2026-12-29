@@ -4076,7 +4076,7 @@ body{color:#ecf8d8}
   function ocultarNativo(){
     try{
       var C=window.Capacitor;
-      if(!TK&&C&&C.registerPlugin)TK=C.registerPlugin('Teclado');
+      if(!TK&&C)TK=(C.Plugins&&C.Plugins.Teclado)||(C.registerPlugin&&C.registerPlugin('Teclado'));
       if(TK)TK.ocultar().catch(function(){});
     }catch(x){}
   }
@@ -4151,6 +4151,8 @@ html body #home .tile b{display:block;color:#fff!important;font-size:clamp(18px,
 html body #home .tile small{display:block;color:#c8d3c4!important;font-size:clamp(12px,2.6vh,22px)!important;margin-top:.5vh}
 html body #home .tile:focus,html body #home .tile:focus-visible,html body #home .tile:hover{outline:none!important;border-color:#d8ffb0!important;border-width:3px!important;transform:scale(1.03);box-shadow:0 0 0 3px rgba(150,255,80,.35),0 0 28px rgba(110,255,50,.95)!important;z-index:3}
 html body #home #recSec,html body #home #favSec{margin-top:2vh}
+/* Los favoritos solo se ven dentro de la carpeta Favoritos */
+html body #home #favSec{display:none!important}
 /* ---------- LISTA ---------- */
 html body #lv:not(.hide){position:fixed!important;inset:0!important;z-index:6;display:flex;flex-direction:column;padding:0 1.5vw 1.2vh!important;background:#020a04 var(--u4lv) top center/cover no-repeat!important}
 html body #lv.panes #glysTop{height:11vh!important;min-height:44px;margin:0!important;padding:0 .4vw!important;display:flex;align-items:center;background:none!important;border:0!important}
